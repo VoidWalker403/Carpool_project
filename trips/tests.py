@@ -478,3 +478,22 @@ class ConcurrentBookingTests(BookingMixin, TransactionTestCase):
         self.assertEqual(trip.status, "cancelled")
         self.assertNotEqual(ride.status, "confirmed")
         self.assertFalse(trip.driver_offers.filter(status="confirmed").exists())
+
+    def test_single_driver_cannot_start_two_trips_simultaneously(self):
+        Edge.objects.update(travel_seconds=60, distance_m=100)
+        trip = self.build()
+        second = services.publish_trip(
+            self.driver,
+            start_node=self.a,
+            end_node=self.c,
+            departure_time=trip.departure_time + timedelta(minutes=3),
+            max_passengers=1,
+        )
+        results = self.race(
+            lambda: services.start_trip(self.driver, trip.pk),
+            lambda: services.start_trip(self.driver, second.pk),
+        )
+        self.assertCountEqual(results, [True, False])
+        self.assertEqual(
+            Trip.objects.filter(driver=self.driver, status="in_progress").count(), 1
+        )

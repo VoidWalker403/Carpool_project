@@ -93,6 +93,27 @@ def replace_route(trip, route):
     )
 
 
+def check_driver_schedule(driver_id, departure_time, seconds, exclude_trip=None):
+    """Caller holds the driver lock so publication and detour acceptance serialize."""
+    existing = Trip.objects.filter(
+        driver_id=driver_id,
+        status__in=["active", "in_progress"],
+        departure_time__isnull=False,
+    )
+    for other in existing.exclude(pk=exclude_trip).filter(
+        departure_time__range=(
+            departure_time - timedelta(hours=9),
+            departure_time + timedelta(hours=9),
+        )
+    ):
+        if (
+            other.departure_time < departure_time + timedelta(seconds=seconds or 900)
+            and other.departure_time + timedelta(seconds=other.duration_seconds or 900)
+            > departure_time
+        ):
+            raise ValidationError("This departure overlaps one of your other trips.")
+
+
 @transaction.atomic
 def publish_trip(user, *, start_node, end_node, departure_time, max_passengers):
     require_role(user, "Drivers")
@@ -112,21 +133,7 @@ def publish_trip(user, *, start_node, end_node, departure_time, max_passengers):
     seconds, metres = graph.totals(route) or (None, None)
     if seconds and seconds > 8 * 3600:
         raise ValidationError("The scheduled journey exceeds eight hours.")
-    existing = Trip.objects.filter(
-        driver=user, status__in=["active", "in_progress"], departure_time__isnull=False
-    )
-    for other in existing.filter(
-        departure_time__range=(
-            departure_time - timedelta(hours=9),
-            departure_time + timedelta(hours=9),
-        )
-    ):
-        if (
-            other.departure_time < departure_time + timedelta(seconds=seconds or 900)
-            and other.departure_time + timedelta(seconds=other.duration_seconds or 900)
-            > departure_time
-        ):
-            raise ValidationError("This departure overlaps one of your other trips.")
+    check_driver_schedule(user.pk, departure_time, seconds)
     trip = Trip.objects.create(
         duration_seconds=seconds,
         distance_m=metres,
@@ -224,7 +231,7 @@ def quote_plan(trip, ride_request, graph, route=None, booked=None):
     if abs((pickup or trip.departure_time) - ride_request.requested_departure) > WINDOW:
         return None
     totals = graph.totals(plan[0])
-    if totals and totals[0] > 8 * 3600:
+    if totals and (totals[0] > 8 * 3600 or contribution(plan[1], graph) > 999999):
         return None
     return plan
 
@@ -349,7 +356,14 @@ def confirm_offer(user, request_id, offer_id):
     require_approved_driver(trip.driver)
     if ride_request.status != "pending" or offer.status != "pending":
         raise ValidationError("This offer is no longer available.")
-    get_user_model().objects.select_for_update().get(pk=user.pk)
+    # A detour changes the driver's schedule. Lock both accounts in stable order.
+    list(
+        get_user_model()
+        .objects.select_for_update(no_key=True)
+        .filter(pk__in=[user.pk, trip.driver_id])
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
     if trip.driver_offers.filter(
         status="confirmed", carpool_request__passenger=user
     ).exists():
@@ -373,6 +387,9 @@ def confirm_offer(user, request_id, offer_id):
         raise ValidationError(
             "The route or quote has changed. Ask the driver for a new offer."
         )
+    totals = graph.totals(plan[0])
+    if totals:
+        check_driver_schedule(trip.driver_id, trip.departure_time, totals[0], trip.pk)
     # Re-check the whole plan against every already accepted arrival promise.
     if offer.pickup_eta:
         conflicts = DriverOffer.objects.filter(
@@ -519,7 +536,18 @@ def cancel_trip(user, trip_id, *, system=False):
 
 
 def begin_trip(trip):
-    require_approved_driver(trip.driver)
+    driver = (
+        get_user_model().objects.select_for_update(no_key=True).get(pk=trip.driver_id)
+    )
+    require_approved_driver(driver)
+    if (
+        Trip.objects.filter(driver=driver, status="in_progress")
+        .exclude(pk=trip.pk)
+        .exists()
+    ):
+        raise ValidationError(
+            "Finish the trip already underway before starting another."
+        )
     if not trip.departure_time or trip.departure_time < timezone.now() - timedelta(
         hours=1
     ):
@@ -536,6 +564,11 @@ def begin_trip(trip):
     ):
         raise ValidationError(
             "Trip has an invalid route. Cancel it and publish a new one."
+        )
+    measured = graph.totals(route)
+    if measured and measured != (trip.duration_seconds, trip.distance_m):
+        raise ValidationError(
+            "Road measurements have changed. Review and republish the trip."
         )
     if trip.departure_time and timezone.now() < trip.departure_time - timedelta(
         minutes=15

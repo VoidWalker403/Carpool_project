@@ -185,3 +185,28 @@ class OperationsTests(BookingMixin, TestCase):
         before = timezone.now()
         call_command("run_worker", once=True, stdout=StringIO())
         self.assertGreaterEqual(cache.get("carpool:last-processing"), before)
+
+    def test_detour_cannot_overlap_drivers_next_departure(self):
+        trip = self.build()
+        req = self.request(self.p1, trip, self.b, self.d)
+        offer = self.offer(trip, req)
+        services.publish_trip(
+            self.driver,
+            start_node=self.a,
+            end_node=self.c,
+            departure_time=trip.departure_time + timedelta(minutes=11),
+            max_passengers=1,
+        )
+        with self.assertRaisesRegex(ValidationError, "overlaps"):
+            services.confirm_offer(self.p1, req.pk, offer.pk)
+        self.assertEqual(services.route_ids(trip), [self.a.pk, self.b.pk, self.c.pk])
+        req.refresh_from_db()
+        self.assertEqual(req.status, "pending")
+
+    def test_road_remeasurement_requires_review_before_start(self):
+        trip = self.build()
+        Edge.objects.filter(source=self.a, destination=self.b).update(
+            travel_seconds=120
+        )
+        with self.assertRaisesRegex(ValidationError, "measurements"):
+            services.start_trip(self.driver, trip.pk)

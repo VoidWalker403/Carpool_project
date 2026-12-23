@@ -20,7 +20,6 @@ class Command(BaseCommand):
         reconcile_at = 0
         while True:
             start = monotonic()
-            close_old_connections()
             call_command("process_trips", stdout=self.stdout, stderr=self.stderr)
             if settings.PAYMENT_TEST and start >= reconcile_at:
                 reconcile_at = start + 300
@@ -35,3 +34,4 @@ class Command(BaseCommand):
             if once:
                 return
             sleep(max(1, start + 60 - monotonic()))
+            close_old_connections()
