@@ -1,6 +1,6 @@
 # Carpool
 
-A scheduled carpool platform for a curated network of stops, built on the original Django/DRF project. Drivers publish a route and capacity; passengers publish a journey request; compatible drivers send a fixed quote; passengers confirm one offer. The driver can follow the planned stops through completion.
+A scheduled carpool platform for a curated network of stops, built on the original Django/DRF project. Drivers publish a route and capacity; passengers publish a journey request; compatible drivers send a fixed quote; passengers confirm one offer. The driver can follow the planned stops through completion. Booking changes create private in-app updates and append-only application events; participants can submit a trip issue for operator review.
 
 **Status:** controlled-pilot candidate, not a publicly launch-ready transport service. See [release gates](docs/RELEASE_GATES.md) before transporting real passengers.
 
@@ -53,7 +53,7 @@ Create an administrator with `python manage.py createsuperuser`. In Django admin
 - Enter verified public meeting stops as **Nodes** and directed traversable links as **Edges**. An edge A → B does not imply B → A.
 - For each driver, manually check eligibility, vehicle, insurance and applicable rules outside the application. Record the decision and reviewed vehicle description/registration under Driver approvals. The application does not verify documents automatically and must not be treated as a certification service.
 - Use Service status to suspend new trips, requests and confirmations while allowing existing bookings to be managed.
-- Booking records are read-only in the admin so status changes cannot silently bypass the normal booking commands.
+- Booking records and booking events are read-only in the admin so status changes cannot silently bypass the normal booking commands. Review the Trip reports queue and update reported issues to reviewing/resolved. The queue is not monitored automatically and is not emergency dispatch.
 
 The production pilot is invitation-only. Anonymous public signup is intentionally disabled outside development; no continuous location data is collected. The retired `/driver/update-location/` endpoint returns 410. Old RideOffer/LiveLocation tables are preserved for migration; review retention and historical personal data before launch.
 
@@ -120,4 +120,4 @@ python manage.py makemigrations --check --dry-run
 python manage.py test -v 2
 ```
 
-Set the development environment first or point at an isolated PostgreSQL test instance with DEBUG enabled. GitHub Actions provisions PostgreSQL for the concurrency regression. With SQLite only, that test is intentionally skipped. The test suite checks graph direction and detours, account roles, booking ownership, stale offer IDs, last-seat prevention, cancellation, trip completion, CSRF, suspension and HTML workflow.
+Set the development environment first or point at an isolated PostgreSQL test instance with DEBUG enabled. GitHub Actions provisions PostgreSQL for the concurrency regression. With SQLite only, that test is intentionally skipped. The test suite checks graph direction and detours, account roles, booking ownership, stale offer IDs, last-seat prevention, cancellation, trip completion, CSRF, suspension, HTML workflow, notice privacy/idempotency and participant-scoped trip reporting.

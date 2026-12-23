@@ -123,3 +123,46 @@ class DriverOffer(models.Model):
 
     def __str__(self):
         return f"Offer by {self.trip.driver} for request {self.carpool_request.id} [{self.status}]"
+
+class BookingEvent(models.Model):
+    """Append-only application event for booking lifecycle investigation."""
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    trip = models.ForeignKey(Trip, null=True, blank=True, on_delete=models.PROTECT)
+    ride_request = models.ForeignKey(CarpoolRequest, null=True, blank=True, on_delete=models.PROTECT)
+    offer = models.ForeignKey(DriverOffer, null=True, blank=True, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+
+class BookingNotice(models.Model):
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="booking_notices")
+    kind = models.CharField(max_length=32)
+    message = models.CharField(max_length=240)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["recipient", "read_at"], name="notice_recipient_read")]
+
+
+class TripReport(models.Model):
+    CATEGORY_CHOICES = [
+        ("safety", "Safety concern"), ("no_show", "No-show or cancellation"),
+        ("conduct", "Conduct concern"), ("route", "Route or pickup problem"), ("other", "Other"),
+    ]
+    STATUS_CHOICES = [("open", "Submitted"), ("reviewing", "Under review"), ("resolved", "Resolved")]
+    trip = models.ForeignKey(Trip, on_delete=models.PROTECT, related_name="reports")
+    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="trip_reports")
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
+    description = models.CharField(max_length=1000)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["status", "created_at"], name="report_status_created")]

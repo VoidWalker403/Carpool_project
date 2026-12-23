@@ -63,3 +63,26 @@ class DriverOfferAdmin(ReadOnlyAdmin):
     list_display = ('id', 'trip', 'carpool_request', 'detour_distance', 'fare', 'status')
     list_filter = ('status',)
     readonly_fields = ('trip', 'carpool_request', 'detour_nodes', 'detour_distance', 'fare')
+
+from .models import BookingEvent, TripReport
+
+
+@admin.register(BookingEvent)
+class BookingEventAdmin(ReadOnlyAdmin):
+    list_display = ("kind", "actor", "trip", "ride_request", "offer", "created_at")
+    list_filter = ("kind",)
+    search_fields = ("actor__username",)
+
+
+@admin.register(TripReport)
+class TripReportAdmin(admin.ModelAdmin):
+    list_display = ("id", "trip", "reporter", "category", "status", "created_at")
+    readonly_fields = ("trip", "reporter", "category", "description", "created_at", "updated_at")
+    list_filter = ("status", "category")
+    search_fields = ("reporter__username",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

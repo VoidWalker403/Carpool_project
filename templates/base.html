@@ -16,6 +16,8 @@
       {% if user.is_authenticated %}
       <nav aria-label="Main navigation">
         <a href="{% url 'post_login' %}">Dashboard</a>
+        <a href="{% url 'notices' %}">Updates</a>
+        <a href="{% url 'support' %}">Support</a>
         {% if user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
         <span class="username">{{ user.username }}</span>
         <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="button secondary small" type="submit">Sign out</button></form>

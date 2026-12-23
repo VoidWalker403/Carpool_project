@@ -7,6 +7,7 @@ from django.views.generic import RedirectView
 from accounts.views import CarpoolLoginView
 from accounts.views_redirect import post_login_redirect
 from network.views import NodeListView
+from trips import support_views
 
 
 def health(request):
@@ -28,5 +29,9 @@ urlpatterns = [
     path("post-login/", post_login_redirect, name="post_login"),
     path("", include("accounts.urls")),
     path("api/trips/", include("trips.urls")),
+    path("updates/", support_views.notices, name="notices"),
+    path("updates/read/", support_views.mark_notices_read, name="mark_notices_read"),
+    path("support/", support_views.support, name="support"),
+    path("support/trip/<int:trip_id>/", support_views.report_trip, name="report_trip"),
     path("api/stops/", NodeListView.as_view(), name="api_stops"),
 ]

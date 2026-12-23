@@ -14,6 +14,7 @@ This branch converts a functional prototype into a **controlled-pilot candidate*
 | Exposed secret, SQLite production platform, missing core migration | Environment-only production secret; required PostgreSQL/Redis, deployment guards, migrations, health check, production static assets |
 | Uncontrolled background GPS | Removed automatic browser tracking and disabled obsolete write endpoint |
 | Anyone could start offering rides after registration | Closed production registration and manually approved driver/vehicle gate |
+| No booking change log or issue queue | Private transactional booking notices, append-only application events and participant-scoped reports with an operator review status |
 | No tests or release process | Automated regression tests, CI for PostgreSQL, Docker integration configuration, local seed command |
 
 ## P0 – must pass before transporting real passengers
@@ -21,7 +22,7 @@ This branch converts a functional prototype into a **controlled-pilot candidate*
 - Choose the intended geography, user community, eligible drivers, operator and operating model. Confirm local transport, insurance, contribution/payment, privacy and accessibility requirements with appropriately qualified professionals.
 - Independently verify account identities and driver/vehicle credentials; build a documented approval/revocation and dispute process. An admin approval field alone does not supply verification.
 - Implement secure invitations, verified email or phone, account recovery, admin MFA, session/device revocation, and abuse protection.
-- Provide in-app trip reporting, trusted-contact sharing and safety support with clear escalation ownership. Never present an unstaffed feature as emergency dispatch.
+- Staff and test the implemented trip reporting queue, and add trusted-contact sharing and safety support with clear escalation ownership. Never present an unstaffed feature as emergency dispatch.
 - Obtain documented data-processing and retention rules; define export, correction, deletion/anonymization, consent, and historical location cleanup. Avoid collecting unnecessary identity documents or precise location history.
 - Review every real map edge with the operator; verify meeting points, distance estimates, access constraints and accessibility. Curated stop hops are not citywide navigation or GPS tracking.
 - Complete PostgreSQL concurrency checks (including confirm/cancel, competing drivers and multiple workers), realistic load tests, dependency audit, independent security review and abuse tests; regular backups, tested restore and monitoring.
@@ -31,7 +32,7 @@ This branch converts a functional prototype into a **controlled-pilot candidate*
 
 ## P1 – product usability and scale
 
-- Verified signup/recovery, notifications for offer/confirmation/cancellation, secure conversation between matched riders and drivers, scheduled expiration of stale requests/offers, no-show handling.
+- Verified signup/recovery, Outbound email/push notifications for offer/confirmation/cancellation (in-app updates are implemented), secure conversation between matched riders and drivers, scheduled expiration of stale requests/offers, no-show handling.
 - Geospatial network with audited road-distance/time weights, pickup tolerance, route optimization with segment capacity and time windows; load-tested matching and pagination.
 - Vehicle self-service onboarding with approval reset after changes; driver availability, passenger reporting, moderation tools and accessibility field support.
 - Actual pilot service metrics: request-to-offer conversion, booking rate, cancellation rate, occupancy, response times and safety incidents (privacy-safe aggregate reporting).

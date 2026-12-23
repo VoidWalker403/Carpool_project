@@ -16,7 +16,7 @@ from accounts.models import DriverApproval
 from core.models import ServiceStatus
 from network.models import Node, Edge
 from . import services
-from .models import Trip, CarpoolRequest, DriverOffer
+from .models import Trip, CarpoolRequest, DriverOffer, BookingEvent, BookingNotice, TripReport
 
 
 def scenario():
@@ -212,6 +212,42 @@ class BookingTests(BookingMixin, TestCase):
         response = client.post(reverse("web_confirm", args=[ride.pk, offer.pk]), follow=True)
         self.assertContains(response, "Booking confirmed")
         self.assertContains(response, "Confirmed")
+
+    def test_notices_and_audit_events_are_transactional_and_private(self):
+        trip = self.build()
+        ride = self.request(self.p1, trip)
+        offer = self.offer(trip, ride)
+        self.assertEqual(BookingNotice.objects.filter(recipient=self.p1, kind="offer_sent").count(), 1)
+        self.offer(trip, ride)
+        self.assertEqual(BookingNotice.objects.filter(recipient=self.p1, kind="offer_sent").count(), 1)
+        services.confirm_offer(self.p1, ride.pk, offer.pk)
+        services.confirm_offer(self.p1, ride.pk, offer.pk)
+        self.assertEqual(BookingEvent.objects.filter(trip=trip, kind="offer_confirmed").count(), 1)
+        self.assertEqual(BookingNotice.objects.filter(recipient=self.driver, kind="offer_confirmed").count(), 1)
+        self.client.force_login(self.p2)
+        self.assertNotContains(self.client.get(reverse("notices")), "You received an offer")
+        self.client.force_login(self.p1)
+        self.assertContains(self.client.get(reverse("notices")), "You received an offer")
+        self.assertEqual(self.client.get(reverse("mark_notices_read")).status_code, 405)
+        self.client.post(reverse("mark_notices_read"))
+        self.assertFalse(BookingNotice.objects.filter(recipient=self.p1, read_at__isnull=True).exists())
+        self.assertTrue(BookingNotice.objects.filter(recipient=self.driver, read_at__isnull=True).exists())
+
+    def test_support_reports_only_available_to_trip_participants(self):
+        trip = self.build()
+        ride = self.request(self.p1, trip)
+        offer = self.offer(trip, ride)
+        self.client.force_login(self.p1)
+        url = reverse("report_trip", args=[trip.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        services.confirm_offer(self.p1, ride.pk, offer.pk)
+        self.assertContains(self.client.get(reverse("support")), "Report issue")
+        self.assertContains(self.client.post(url, {"category": "route", "description": "Pickup location was unclear."}, follow=True), "Report submitted")
+        self.assertEqual(TripReport.objects.filter(reporter=self.p1, trip=trip).count(), 1)
+        self.assertContains(self.client.post(url, {"category": "route", "description": "Duplicate report"}), "already open")
+        self.client.force_login(self.p2)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("support")), "Trip #" + str(trip.pk))
 
     def test_web_mutations_require_post_and_csrf(self):
         trip = self.build()

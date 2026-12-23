@@ -15,11 +15,16 @@ from rest_framework.exceptions import ValidationError, PermissionDenied
 
 from core.models import ServiceStatus
 from network.graph_utils import bfs, calculate_fare, get_adjacency_list, plan_passenger_route
-from .models import Trip, TripRoute, CarpoolRequest, DriverOffer
+from .models import Trip, TripRoute, CarpoolRequest, DriverOffer, BookingEvent, BookingNotice
 
 WINDOW = timedelta(hours=1)
 MAX_STOPS = 100
 MAX_SEATS = 8
+
+
+def record_event(user, kind, trip=None, ride_request=None, offer=None, notices=()):
+    BookingEvent.objects.create(actor=user, kind=kind, trip=trip, ride_request=ride_request, offer=offer)
+    BookingNotice.objects.bulk_create([BookingNotice(recipient_id=recipient, kind=kind, message=message) for recipient, message in notices])
 
 
 def require_role(user, group):
@@ -75,6 +80,7 @@ def publish_trip(user, *, start_node, end_node, departure_time, max_passengers):
         departure_time=departure_time, max_passengers=max_passengers,
     )
     replace_route(trip, route)
+    record_event(user, "trip_published", trip=trip)
     return trip
 
 
@@ -94,10 +100,12 @@ def submit_request(user, *, pickup_node, destination_node, requested_departure):
         requested_departure=requested_departure, status__in=["pending", "confirmed"],
     ).exists():
         raise ValidationError("You already have an open request for this journey.")
-    return CarpoolRequest.objects.create(
+    ride_request = CarpoolRequest.objects.create(
         passenger=user, pickup_node=pickup_node, destination_node=destination_node,
         requested_departure=requested_departure,
     )
+    record_event(user, "request_submitted", ride_request=ride_request)
+    return ride_request
 
 
 def route_ids(trip):
@@ -164,10 +172,12 @@ def make_offer(user, trip_id, request_id):
         existing.status = "rejected"
         existing.save(update_fields=["status"])
     # Quotes are immutable. Never reuse a rejected quote ID.
-    return DriverOffer.objects.create(
+    offer = DriverOffer.objects.create(
         trip=trip, carpool_request=ride_request, proposed_route=plan[0], detour_nodes=plan[1],
         detour_distance=plan[2], fare=fare,
     )
+    record_event(user, "offer_sent", trip, ride_request, offer, [(ride_request.passenger_id, f"You received an offer for request #{ride_request.pk}. Review your journey before confirming.")])
+    return offer
 
 
 @transaction.atomic
@@ -201,6 +211,7 @@ def confirm_offer(user, request_id, offer_id):
     if original != plan[0] or trip.seats_remaining == 0:
         # Quotes were calculated against an earlier route or unavailable capacity.
         DriverOffer.objects.filter(trip=trip, status="pending").update(status="rejected")
+    record_event(user, "offer_confirmed", trip, ride_request, offer, [(trip.driver_id, f"A passenger confirmed a seat on trip #{trip.pk}.")])
     return offer
 
 
@@ -225,6 +236,7 @@ def cancel_request(user, request_id):
     ride_request.status = "cancelled"
     ride_request.save(update_fields=["status"])
     ride_request.offers.filter(status="pending").update(status="rejected")
+    record_event(user, "request_cancelled", locked_trip, ride_request, notices=[(locked_trip.driver_id, f"A passenger cancelled their seat on trip #{locked_trip.pk}.")] if locked_trip else [])
 
 
 @transaction.atomic
@@ -236,10 +248,13 @@ def cancel_trip(user, trip_id):
     if trip.status != "active":
         raise ValidationError("Only a trip that has not started can be cancelled.")
     # Confirmed requests and their offers retain historical links for review.
-    CarpoolRequest.objects.filter(confirmed_offer__trip=trip, status="confirmed").update(status="cancelled")
+    affected = CarpoolRequest.objects.filter(confirmed_offer__trip=trip, status="confirmed")
+    passenger_ids = list(affected.values_list("passenger_id", flat=True))
+    affected.update(status="cancelled")
     trip.driver_offers.filter(status__in=["pending", "confirmed"]).update(status="rejected")
     trip.status = "cancelled"
     trip.save(update_fields=["status", "updated_at"])
+    record_event(user, "trip_cancelled", trip, notices=[(pid, f"Trip #{trip.pk} was cancelled by its driver.") for pid in passenger_ids])
 
 
 def begin_trip(trip):
@@ -253,6 +268,8 @@ def begin_trip(trip):
     trip.status = "in_progress"
     trip.save(update_fields=["status", "updated_at"])
     trip.driver_offers.filter(status="pending").update(status="rejected")
+    passenger_ids = CarpoolRequest.objects.filter(confirmed_offer__trip=trip, status="confirmed").values_list("passenger_id", flat=True)
+    record_event(trip.driver, "trip_started", trip, notices=[(pid, f"Trip #{trip.pk} has started.") for pid in passenger_ids])
 
 
 @transaction.atomic
@@ -283,6 +300,11 @@ def advance_trip(user, trip_id, node_id):
     trip.current_node_id = node_id
     if not trip.route_nodes.filter(visited=False).exists():
         trip.status = "completed"
-        CarpoolRequest.objects.filter(confirmed_offer__trip=trip, status="confirmed").update(status="completed")
+        affected = CarpoolRequest.objects.filter(confirmed_offer__trip=trip, status="confirmed")
+        passenger_ids = list(affected.values_list("passenger_id", flat=True))
+        affected.update(status="completed")
+        record_event(user, "trip_completed", trip, notices=[(pid, f"Trip #{trip.pk} was marked complete by the driver.") for pid in passenger_ids])
+    else:
+        record_event(user, "stop_reached", trip)
     trip.save(update_fields=["current_node", "status", "updated_at"])
     return trip

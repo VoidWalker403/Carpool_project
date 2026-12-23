@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+{% block title %}Report a trip · Carpool{% endblock %}
+{% block content %}
+<section class="form-section"><a href="{% url 'support' %}">← Support</a><div class="panel" style="margin-top:16px"><h1>Report a trip issue</h1><p class="muted">{{ trip.start_node }} → {{ trip.end_node }} · Trip #{{ trip.pk }}</p>
+<p class="notice warning" style="margin-top:12px">Do not include passwords, identity-document numbers or other unnecessary personal information. This is not real-time emergency support.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit" class="button">Submit report</button></form></div></section>
+{% endblock %}
