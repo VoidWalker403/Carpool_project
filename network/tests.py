@@ -1,6 +1,6 @@
 from django.test import TestCase
 from .models import Node, Edge
-from .graph_utils import bfs, get_adjacency_list, plan_passenger_route, calculate_fare
+from .graph_utils import bfs, plan_passenger_route, calculate_fare
 from decimal import Decimal
 
 

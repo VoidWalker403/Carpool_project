@@ -82,6 +82,6 @@ python manage.py makemigrations --check --dry-run
 python manage.py test -v 2
 ```
 
-[GitHub Actions](https://github.com/VoidWalker403/Carpool_project/actions/workflows/ci.yml) runs the full PostgreSQL suite, including race tests skipped on SQLite. The workflow exercises two independent Chrome sessions, requests the dashboard 80 times at concurrency eight, restores a disposable PostgreSQL dump and checks five populated tables. It builds the production container, runs deployment checks, checks Redis across separate processes and probes Gunicorn. These small fixtures do not establish real-world capacity. Provider tests use simulated responses.
+[GitHub Actions](https://github.com/VoidWalker403/Carpool_project/actions/workflows/ci.yml) checks Python source with Ruff, audits the pinned application dependencies with pip-audit and runs the full PostgreSQL suite, including race tests skipped on SQLite. The workflow exercises two independent Chrome sessions, requests the dashboard 80 times at concurrency eight, restores a disposable PostgreSQL dump and checks five populated tables. It builds the production container, runs deployment checks, checks Redis across separate processes and probes Gunicorn. These small fixtures do not establish real-world capacity. Provider tests use simulated responses.
 
 See [deployment, incident handling, payment sandbox and rollback](docs/RELEASE_GATES.md).
