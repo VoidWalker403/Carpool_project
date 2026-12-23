@@ -3,12 +3,14 @@ from .views import (
     PublishTripView, MyTripsView, CancelTripView, UpdateCurrentNodeView,
     SubmitCarpoolRequestView, ViewOffersView, ConfirmOfferView,
     CancelCarpoolRequestView, IncomingRequestsView, MakeOfferView,
-    DriverTripSummaryView
+    DriverTripSummaryView, StartTripView, MyRequestsView
 )
 
 urlpatterns = [
     # ── Trip Management ──
     path('publish/', PublishTripView.as_view(), name='publish_trip'),
+    path('<int:trip_id>/start/', StartTripView.as_view(), name='start_trip'),
+    path('requests/mine/', MyRequestsView.as_view(), name='my_requests'),
     path('my-trips/', MyTripsView.as_view(), name='my_trips'),
     path('<int:trip_id>/cancel/', CancelTripView.as_view(), name='cancel_trip'),
     path('<int:trip_id>/update-node/', UpdateCurrentNodeView.as_view(), name='update_current_node'),

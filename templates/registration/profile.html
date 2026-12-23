@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Your account · Carpool{% endblock %}
+{% block content %}
+<div class="header"><div><h1>Your account</h1><p>{{ user.username }} · {{ user.email }} {% if verified %}<span class="status confirmed">Verified</span>{% endif %}</p></div></div>
+<div class="grid">
+<section class="panel stack"><h2>Account settings</h2>
+<a href="{% url 'change_password' %}">Change password and sign out other devices</a>
+{% if driver %}<a href="{% url 'vehicle' %}">Submit a vehicle for review</a>{% endif %}
+{% if verified and not prefs.closure_requested %}<form method="post">{% csrf_token %}<label><input type="checkbox" name="mail" {% if prefs.email_updates %}checked{% endif %}> Email me booking updates and reminders</label><button name="action" value="mail" class="button secondary">Save preferences</button></form>{% else %}<p class="muted">Email updates require an active verified account.</p>{% endif %}
+</section><section class="panel stack"><h2>Your data</h2><a href="{% url 'statement' %}">View completed journeys and contributions</a>
+<form method="post" action="{% url 'export' %}">{% csrf_token %}<button class="button secondary">Download my account and trip history</button></form>
+{% if prefs.closure_requested %}<p>Account closure is awaiting operator review.</p>{% else %}
+<details><summary>Request account closure</summary><p>Contact the operator to correct your records. Closure turns off emails and submits a review request. It does not cancel bookings or immediately erase history.</p><form method="post">{% csrf_token %}<button class="button danger" name="action" value="close">Submit closure request</button></form></details>{% endif %}</section></div>
+{% endblock %}

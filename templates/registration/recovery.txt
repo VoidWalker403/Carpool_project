@@ -1,0 +1,5 @@
+{% autoescape off %}Use this link within 30 minutes to set a password for your Carpool account, {{ user.username }}.
+
+{{ origin }}{% url "password_reset_confirm" uidb64=uid token=token %}
+
+If you did not request a password change, ignore this email.{% endautoescape %}

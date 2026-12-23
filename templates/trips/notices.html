@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Booking updates · Carpool{% endblock %}
+{% block content %}
+<div class="header"><div><h1>Booking updates</h1><p class="muted">Offers, accepted seats, cancellations and trip progress.</p></div><form method="post" action="{% url 'mark_notices_read' %}">{% csrf_token %}<button class="button secondary" type="submit">Mark all read</button></form></div>
+<section class="panel">
+{% for notice in notices %}
+  <div class="detail-row"><div><p>{{ notice.message }}</p><p class="meta">{{ notice.created_at|date:"D, j M · g:i A" }}</p></div>{% if not notice.read_at %}<span class="status pending">New</span>{% endif %}</div>
+{% empty %}<div class="empty">You're up to date.</div>{% endfor %}
+{% if notices.has_other_pages %}<nav class="pager" aria-label="Update pages">{% if notices.has_previous %}<a href="?page={{ notices.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ notices.number }} of {{ notices.paginator.num_pages }}</span>{% if notices.has_next %}<a href="?page={{ notices.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% endblock %}

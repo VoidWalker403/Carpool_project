@@ -1,0 +1,67 @@
+name: Carpool checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: carpool
+          POSTGRES_USER: carpool
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U carpool"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DJANGO_DEBUG: "1"
+      POSTGRES_DB: carpool
+      POSTGRES_USER: carpool
+      POSTGRES_PASSWORD: ci-only-password
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_SSLMODE: disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Check Python source and pinned application dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/checktools"
+          "$RUNNER_TEMP/checktools/bin/python" -m pip install ruff==0.17.8 pip-audit==2.10.1
+          "$RUNNER_TEMP/checktools/bin/ruff" check --select F,E9 .
+          "$RUNNER_TEMP/checktools/bin/pip-audit" --disable-pip --no-deps -r requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py check
+      - run: python manage.py migrate --noinput
+      - run: python manage.py collectstatic --noinput
+      - run: python manage.py test -v 2
+      - name: Browser journey and dashboard load smoke
+        run: |
+          python -m pip install playwright==1.57.0
+          python manage.py runserver 127.0.0.1:8321 --noreload > "$RUNNER_TEMP/django.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8321/health/
+          python scripts/browser_smoke.py || { tail -n 35 "$RUNNER_TEMP/django.log"; exit 1; }
+      - name: Restore rehearsal and production container smoke
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/ci_container.sh

@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Trip support · Carpool{% endblock %}
+{% block content %}
+<div class="header"><div><h1>Trip support</h1><p class="muted">Report a specific trip issue to the operator and review your submitted reports.</p></div></div>
+<p class="notice warning">This is not monitored in real time and cannot dispatch emergency services. If you are in immediate danger, contact local emergency services directly.</p>
+<div class="grid">
+<section class="panel"><h2>Report a trip</h2>
+{% for trip in trips %}<div class="detail-row"><div><h3>{{ trip.start_node }} → {{ trip.end_node }}</h3><p class="meta">{{ trip.departure_time|date:"D, j M · g:i A"|default:"Unscheduled" }}</p></div><a class="button secondary small" href="{% url 'report_trip' trip.pk %}">Report issue</a></div>
+{% empty %}<p class="empty">Reports are available for trips you drive or have reserved.</p>{% endfor %}
+{% if trips.has_other_pages %}<nav class="pager" aria-label="Trip pages">{% if trips.has_previous %}<a href="?page={{ trips.previous_page_number }}&amp;reports_page={{ reports.number }}">Previous</a>{% endif %}<span>Page {{ trips.number }} of {{ trips.paginator.num_pages }}</span>{% if trips.has_next %}<a href="?page={{ trips.next_page_number }}&amp;reports_page={{ reports.number }}">Next</a>{% endif %}</nav>{% endif %}</section>
+<section class="panel"><h2>Your reports</h2>
+{% for report in reports %}<div class="detail-row"><div><h3>{{ report.get_category_display }}</h3><p class="meta">Trip #{{ report.trip_id }} · {{ report.created_at|date:"j M · g:i A" }}</p></div><span class="status">{{ report.get_status_display }}</span></div>
+{% empty %}<p class="empty">No reports submitted.</p>{% endfor %}
+{% if reports.has_other_pages %}<nav class="pager" aria-label="Report pages">{% if reports.has_previous %}<a href="?reports_page={{ reports.previous_page_number }}&amp;page={{ trips.number }}">Previous</a>{% endif %}<span>Page {{ reports.number }} of {{ reports.paginator.num_pages }}</span>{% if reports.has_next %}<a href="?reports_page={{ reports.next_page_number }}&amp;page={{ trips.number }}">Next</a>{% endif %}</nav>{% endif %}</section>
+</div>
+{% endblock %}

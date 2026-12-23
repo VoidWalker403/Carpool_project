@@ -1,360 +1,52 @@
-{% load static %}
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Passenger Dashboard • Night Run</title>
-
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&display=swap" rel="stylesheet">
-
-  <style>
-    :root{
-      --cyan:#22d3ee;
-      --pink:#ff2bd6;
-      --violet:#7c5cff;
-      --glass: rgba(10,12,24,.62);
-      --border: rgba(255,255,255,.14);
-      --text: rgba(234,240,255,.92);
-      --muted: rgba(234,240,255,.65);
-    }
-
-    *{ box-sizing: border-box; }
-    body{
-      margin:0;
-      min-height:100vh;
-      font-family: Orbitron, system-ui, sans-serif;
-      color: var(--text);
-      background:
-        radial-gradient(1200px 600px at 20% 10%, rgba(124,92,255,.18), transparent 55%),
-        radial-gradient(1000px 600px at 80% 20%, rgba(34,211,238,.16), transparent 55%),
-        linear-gradient(rgba(0,0,0,.72), rgba(0,0,0,.78)),
-        url("{% static 'images/porsche.jpg' %}");
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
-      overflow-x:hidden;
-    }
-
-    body::before{
-      content:"";
-      position:fixed; inset:0;
-      background: repeating-linear-gradient(
-        to bottom,
-        rgba(255,255,255,0.06) 0px,
-        rgba(255,255,255,0.06) 1px,
-        transparent 2px,
-        transparent 7px
-      );
-      opacity:.08;
-      pointer-events:none;
-      animation: scan 8s linear infinite;
-    }
-    @keyframes scan{
-      from{ transform: translateY(-20px); }
-      to{ transform: translateY(20px); }
-    }
-
-    .wrap{
-      width:min(1100px, 94vw);
-      margin: 26px auto 40px;
-    }
-
-    .topbar{
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap:14px;
-      padding:14px 16px;
-      border:1px solid var(--border);
-      border-radius:18px;
-      background: var(--glass);
-      backdrop-filter: blur(14px);
-      box-shadow: 0 30px 90px rgba(0,0,0,.55);
-    }
-
-    .brand{ display:flex; align-items:center; gap:12px; }
-    .badge{
-      padding:6px 10px;
-      border:1px solid rgba(34,211,238,.35);
-      border-radius:999px;
-      font-size:12px;
-      letter-spacing:1px;
-      color:rgba(34,211,238,.95);
-      background: rgba(34,211,238,.08);
-      text-transform: uppercase;
-    }
-    .title{
-      font-weight:800;
-      letter-spacing:1px;
-      text-transform: uppercase;
-      font-size: 14px;
-    }
-    .muted{ color: var(--muted); font-size:12px; }
-
-    .actions{
-      display:flex;
-      align-items:center;
-      gap:10px;
-      flex-wrap:wrap;
-    }
-    .chip{
-      border:1px solid var(--border);
-      background: rgba(5,6,11,.55);
-      color: var(--text);
-      padding:10px 12px;
-      border-radius: 12px;
-      font-size:12px;
-      letter-spacing: .6px;
-      display:flex;
-      align-items:center;
-      gap:8px;
-    }
-
-    .btn{
-      appearance:none;
-      border:0;
-      border-radius: 12px;
-      padding: 10px 14px;
-      font-family: inherit;
-      letter-spacing:1px;
-      text-transform: uppercase;
-      font-weight:800;
-      cursor:pointer;
-      color:#05060b;
-      background: linear-gradient(90deg, var(--violet), var(--cyan), var(--pink));
-      box-shadow: 0 18px 55px rgba(124,92,255,.22);
-      text-decoration:none;
-      display:inline-flex;
-      align-items:center;
-      gap:8px;
-    }
-    .btn:hover{ filter: brightness(1.08); transform: translateY(-1px); }
-    .btn.secondary{
-      background: rgba(255,255,255,.10);
-      color: var(--text);
-      border:1px solid var(--border);
-      box-shadow:none;
-    }
-
-    .grid{
-      margin-top: 18px;
-      display:grid;
-      grid-template-columns: 1.2fr .8fr;
-      gap: 16px;
-    }
-    @media (max-width: 900px){
-      .grid{ grid-template-columns: 1fr; }
-    }
-
-    .card{
-      border:1px solid var(--border);
-      border-radius:18px;
-      background: var(--glass);
-      backdrop-filter: blur(14px);
-      box-shadow: 0 30px 90px rgba(0,0,0,.45);
-      padding: 16px;
-    }
-
-    .card h2{
-      margin: 0 0 10px;
-      font-size: 14px;
-      letter-spacing: 1.2px;
-      text-transform: uppercase;
-    }
-
-    .search{
-      display:grid;
-      grid-template-columns: 1fr 1fr 1fr auto;
-      gap: 10px;
-      align-items:end;
-    }
-    @media (max-width: 900px){
-      .search{ grid-template-columns: 1fr; }
-    }
-
-    label{
-      display:block;
-      font-size: 11px;
-      letter-spacing:1px;
-      text-transform: uppercase;
-      color: var(--muted);
-      margin-bottom:6px;
-    }
-
-    input, select{
-      width:100%;
-      padding:12px 12px;
-      border-radius:12px;
-      border:1px solid rgba(255,255,255,.16);
-      background: rgba(5,6,11,.55);
-      color: var(--text);
-      outline:none;
-      font-family: inherit;
-    }
-    input:focus, select:focus{
-      border-color: rgba(34,211,238,.65);
-      box-shadow: 0 0 0 6px rgba(34,211,238,.14);
-    }
-
-    .results{
-      margin-top: 14px;
-      display:grid;
-      gap: 12px;
-    }
-
-    .trip{
-      border:1px solid rgba(255,255,255,.12);
-      border-radius:16px;
-      padding: 12px;
-      background: rgba(5,6,11,.38);
-      display:flex;
-      justify-content:space-between;
-      gap: 12px;
-      align-items:center;
-    }
-
-    .trip strong{
-      display:block;
-      font-size: 13px;
-      letter-spacing:.6px;
-    }
-    .trip .meta{
-      font-size: 11px;
-      color: var(--muted);
-      margin-top:4px;
-    }
-
-    .pill{
-      padding:6px 10px;
-      border-radius:999px;
-      font-size: 11px;
-      letter-spacing: .8px;
-      border:1px solid rgba(255,255,255,.14);
-      background: rgba(255,255,255,.06);
-      color: var(--text);
-      text-transform: uppercase;
-      display:inline-flex;
-      align-items:center;
-      gap:6px;
-      white-space:nowrap;
-    }
-
-    .mini{
-      display:flex;
-      gap:10px;
-      flex-wrap:wrap;
-      margin-top: 10px;
-    }
-
-    .hint{
-      margin-top: 10px;
-      font-size: 11px;
-      color: var(--muted);
-    }
-
-    .request-form{ margin:0; }
-
-    @media (prefers-reduced-motion: reduce){
-      body::before{ animation:none; }
-      .btn:hover{ transform:none; }
-    }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-
-    <div class="topbar">
-      <div class="brand">
-        <div class="badge">Passenger • Night Run</div>
-        <div>
-          <div class="title">Trip Search Console</div>
-          <div class="muted">Welcome, {{ request.user.username }} — find a ride and boost in.</div>
-        </div>
-      </div>
-      <div class="actions">
-        <div class="chip">⚡ Status: Online</div>
-        <a class="btn secondary" href="/logout/">Logout</a>
-      </div>
-    </div>
-
-    <div class="grid">
-
-      <!-- Left: Search + Results -->
-      <div class="card">
-        <h2>Find a trip</h2>
-
-        <form class="search" method="get">
-          <div>
-            <label>From</label>
-            <input name="from" placeholder="Node / Area (e.g., A12)" />
-          </div>
-          <div>
-            <label>To</label>
-            <input name="to" placeholder="Node / Area (e.g., B07)" />
-          </div>
-          <div>
-            <label>When</label>
-            <input name="when" type="time" />
-          </div>
-          <div>
-            <button class="btn" type="submit">Boost Search</button>
-          </div>
-        </form>
-
-        <div class="mini">
-          <span class="pill">🛰 Nearby join: enabled</span>
-          <span class="pill">🧠 Smart match: soon</span>
-        </div>
-
-        <div class="results">
-          {% for trip in trips %}
-          <div class="trip">
-            <div>
-              <strong>{{ trip.start_node.name }} → {{ trip.end_node.name }}</strong>
-              <div class="meta">
-                Driver: {{ trip.driver.username }} •
-                Max Passengers: {{ trip.max_passengers }} •
-                Status: {{ trip.status|upper }}
-              </div>
-            </div>
-            <div style="display:flex; gap:10px; align-items:center;">
-              <span class="pill">{{ trip.status|upper }}</span>
-              <form class="request-form" method="post" action="/api/trips/requests/submit/">
-                {% csrf_token %}
-                <input type="hidden" name="pickup_node" value="{{ trip.start_node.id }}">
-                <input type="hidden" name="destination_node" value="{{ trip.end_node.id }}">
-                <button class="btn secondary" type="submit">Request</button>
-              </form>
-            </div>
-          </div>
-          {% empty %}
-          <div class="hint">No active trips available right now.</div>
-          {% endfor %}
-        </div>
-      </div>
-
-      <!-- Right: Quick info -->
-      <div class="card">
-        <h2>Quick Actions</h2>
-
-        <div class="mini">
-          <a class="btn secondary" href="/admin/">Admin</a>
-        </div>
-
-        <div class="hint" style="margin-top:14px;">
-          <strong>Rule:</strong> Passengers can search trips and request to join.
-          Drivers publish trips. Admin manages the road network graph.
-        </div>
-
-        <div class="hint" style="margin-top:14px;">
-          <strong>My Requests:</strong> Coming soon — view status of your submitted requests.
-        </div>
-      </div>
-
-    </div>
+{% extends 'base.html' %}
+{% block title %}Find a ride · Carpool{% endblock %}
+{% block content %}
+<div class="header"><div><h1>Find your next ride</h1><p class="muted">Browse scheduled trips or request a journey that suits your schedule.</p></div>{% if service_active %}<a class="button" href="{% url 'request_ride' %}">+ Request a ride</a>{% endif %}</div>
+{% if not service_active %}<p class="notice warning">New bookings are temporarily suspended. You can still manage your existing requests.</p>{% endif %}
+<div class="grid">
+<section class="panel">
+  <h2>Upcoming rides</h2>
+  <form class="filter" method="get">
+    <label>Origin<select name="origin"><option value="">All stops</option>{% for node in nodes %}<option value="{{ node.pk }}" {% if origin == node.pk|stringformat:"s" %}selected{% endif %}>{{ node.name }}</option>{% endfor %}</select></label>
+    <label>Destination<select name="destination"><option value="">All stops</option>{% for node in nodes %}<option value="{{ node.pk }}" {% if destination == node.pk|stringformat:"s" %}selected{% endif %}>{{ node.name }}</option>{% endfor %}</select></label>
+    <button class="button secondary" type="submit">Search</button>
+  </form>
+  <div class="stack">
+    {% for trip in rides %}
+    <article class="ride">
+      <div class="segment"><div class="route">{{ trip.start_node.name }} <span class="arrow">→</span> {{ trip.end_node.name }}</div></div>
+      <p class="meta">{{ trip.departure_time|date:"D, j M · g:i A" }}{% if trip.duration_minutes %} · {{ trip.duration_minutes }} min end to end{% endif %} · Driver {{ trip.driver.username }} · {{ trip.available_count }} seat{{ trip.available_count|pluralize }} left</p>
+      {% if service_active %}<div class="actions"><a class="button small" href="{% url 'request_ride' %}?trip={{ trip.pk }}&amp;origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}">Request this route</a></div>{% endif %}
+    </article>
+    {% empty %}<div class="empty">No matching rides right now. {% if service_active %}Create a request so drivers can see your journey.{% endif %}</div>{% endfor %}
   </div>
-</body>
-</html>
+  {% if previous_ride_page or next_ride_page %}<nav class="pager" aria-label="Available ride pages">{% if previous_ride_page %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ previous_ride_page }}&amp;requests_page={{ requests.number }}">Previous</a>{% endif %}{% if next_ride_page %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ next_ride_page }}&amp;requests_page={{ requests.number }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+<section class="panel">
+  <h2>My ride requests</h2>
+  <div class="stack">
+  {% for ride in requests %}
+    <article class="ride">
+      <div class="segment"><div class="route">{{ ride.pickup_node.name }} <span class="arrow">→</span> {{ ride.destination_node.name }}</div><span class="status {{ ride.status }}">{{ ride.get_status_display }}</span></div>
+      <p class="meta">Preferred: {{ ride.requested_departure|date:"D, j M · g:i A"|default:"Not scheduled" }}</p>
+      {% if ride.status == "confirmed" and ride.confirmed_offer_id %}<div class="actions"><a href="{% url 'journey' ride.confirmed_offer_id %}" class="button small">Trip details &amp; messages</a></div>{% endif %}
+      {% if ride.status == "pending" or ride.status == "confirmed" and ride.confirmed_offer.trip.status == "active" %}
+        <div class="actions"><form action="{% url 'web_cancel_request' ride.pk %}" method="post">{% csrf_token %}<button class="button danger small" type="submit">Cancel request</button></form></div>
+      {% endif %}
+      {% if ride.offers.all %}<div class="offer-list">
+      {% for offer in ride.offers.all %}
+      <div class="detail-row">
+        <div><h3>{{ offer.trip.driver.username }} · ₹{{ offer.fare }}</h3><p class="meta">{{ offer.trip.departure_time|date:"D, j M · g:i A"|default:"Unscheduled" }} · {{ offer.get_status_display }}</p>{% if offer.pickup_eta %}<p class="meta">Estimated pickup {{ offer.pickup_eta|date:"j M, g:i A" }} → drop-off {{ offer.dropoff_eta|date:"j M, g:i A" }} · {{ offer.leg_m }} m</p>{% endif %}{% if offer.status == 'confirmed' %}<p class="meta">Trip: {{ offer.trip.get_status_display }}</p>{% if ride.status == "confirmed" and offer.trip.driver.driver_approval.approved %}<p class="meta">Reviewed vehicle: {{ offer.trip.driver.driver_approval.vehicle_description }} · {{ offer.trip.driver.driver_approval.registration_mark }}</p>{% endif %}{% endif %}</div>
+        {% if ride.status == 'pending' and offer.status == 'pending' and offer.trip.status == 'active' and offer.trip.departure_time > now and service_active %}
+          <form method="post" action="{% url 'web_confirm' ride.pk offer.pk %}">{% csrf_token %}<button class="button small" type="submit">Confirm seat</button></form>
+        {% endif %}
+      </div>
+      {% endfor %}
+      </div>{% elif ride.status == 'pending' %}<p class="meta">Waiting for driver offers.</p>{% endif %}
+    </article>
+  {% empty %}<div class="empty">Your requests and driver offers will appear here.</div>{% endfor %}
+  </div>
+  {% if requests.has_other_pages %}<nav class="pager" aria-label="Request pages">{% if requests.has_previous %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ previous_ride_page|add:"1" }}&amp;requests_page={{ requests.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ requests.number }} of {{ requests.paginator.num_pages }}</span>{% if requests.has_next %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ previous_ride_page|add:"1" }}&amp;requests_page={{ requests.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+</div>
+{% endblock %}

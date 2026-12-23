@@ -1,22 +1,45 @@
-<!DOCTYPE html>
-<html>
-<head><title>Trip Summary</title></head>
-<body>
-  <h1>Trip Summary - {{ trip.start_node }} → {{ trip.end_node }}</h1>
-
-  <h2>Pending Offers</h2>
-  {% for offer in pending_offers %}
-    <p>Request #{{ offer.carpool_request.id }} | Detour: {{ offer.detour_distance }} nodes | Fare: ${{ offer.fare }}</p>
-  {% empty %}<p>None</p>{% endfor %}
-
-  <h2>Confirmed Carpools</h2>
-  {% for offer in confirmed_carpools %}
-    <p>Request #{{ offer.carpool_request.id }} | Fare: ${{ offer.fare }}</p>
-  {% empty %}<p>None</p>{% endfor %}
-
-  <h2>Past/Rejected Requests</h2>
-  {% for offer in past_requests %}
-    <p>Request #{{ offer.carpool_request.id }} | Fare: ${{ offer.fare }}</p>
-  {% empty %}<p>None</p>{% endfor %}
-</body>
-</html>
+{% extends 'base.html' %}
+{% block title %}Manage trip · Carpool{% endblock %}
+{% block content %}
+<a href="{% url 'driver_dashboard' %}">← Your trips</a>
+<div class="header" style="margin-top:16px">
+  <div><h1>{{ trip.start_node.name }} → {{ trip.end_node.name }}</h1><p class="muted">{{ trip.departure_time|date:"D, j M · g:i A"|default:"Unscheduled (legacy trip)" }} · {{ trip.seats_remaining }} of {{ trip.max_passengers }} seats available end to end{% if trip.duration_minutes %} · {{ trip.duration_minutes }} min · {{ trip.distance_m }} m{% endif %}</p></div>
+  <span class="status {{ trip.status }}">{{ trip.get_status_display }}</span>
+</div>
+<div class="grid">
+  <div class="stack">
+    <section class="panel">
+      <h2>Trip route</h2>
+      <ol class="stop-list">
+        {% for stop in stops %}<li class="{% if stop.visited %}visited{% endif %}">{{ stop.node.name }} {% if stop.visited %}<span class="status">Reached / start</span>{% endif %}</li>{% empty %}<li>No planned stops.</li>{% endfor %}
+      </ol>
+      <div class="actions">
+        {% if trip.status == "active" %}
+          <form action="{% url 'web_start_trip' trip.pk %}" method="post">{% csrf_token %}<button type="submit" class="button">Start trip</button></form>
+          <form action="{% url 'web_cancel_trip' trip.pk %}" method="post">{% csrf_token %}<button type="submit" class="button danger">Cancel trip</button></form>
+        {% elif trip.status == "in_progress" and next_stop %}
+          <form action="{% url 'web_advance_trip' trip.pk next_stop.node_id %}" method="post">{% csrf_token %}<button type="submit" class="button">Reached {{ next_stop.node.name }}</button></form>
+        {% endif %}
+      </div>
+      {% if trip.status == "active" %}<p class="meta">You can start up to 15 minutes before departure. Starting closes pending offers.</p>{% endif %}
+    </section>
+    <section class="panel">
+      <h2>Matching requests</h2>
+      {% if not service_active %}<p class="notice warning">New offers are temporarily suspended.</p>{% endif %}
+      {% for ride in incoming %}
+      <div class="detail-row"><div><h3>{{ ride.pickup_node.name }} → {{ ride.destination_node.name }}</h3><p class="meta">{{ ride.requested_departure|date:"D, j M · g:i A" }} {% if ride.pickup_eta %}· Estimated pickup {{ ride.pickup_eta|date:"g:i A" }}{% endif %} · {{ ride.extra_hops }} extra stop{{ ride.extra_hops|pluralize }} · ₹{{ ride.quote }}</p></div>{% if service_active %}<form method="post" action="{% url 'web_offer' trip.pk ride.pk %}">{% csrf_token %}<button class="button small" type="submit">Send offer</button></form>{% endif %}</div>
+      {% empty %}<div class="empty">No compatible requests, or the trip is closed to new bookings.</div>{% endfor %}
+    </section>
+  </div>
+  <section class="panel">
+    <h2>Offers &amp; reservations</h2>
+    {% for offer in offers %}
+      <div class="detail-row"><div><h3>{{ offer.carpool_request.passenger.username }}</h3>{% if offer.status == "confirmed" and offer.carpool_request.status == "confirmed" %}<a href="{% url 'journey' offer.pk %}">Trip details &amp; messages</a>{% endif %}<p class="meta">{{ offer.carpool_request.pickup_node.name }} → {{ offer.carpool_request.destination_node.name }} · ₹{{ offer.fare }}</p></div><div><span class="status {{ offer.status }}">{{ offer.get_status_display }}</span>
+      {% if service_active and trip.status == "active" and offer.status == "pending" %}
+        <form action="{% url 'web_offer' trip.pk offer.carpool_request_id %}" method="post">{% csrf_token %}<button class="button secondary small">Refresh quote</button></form>
+      {% endif %}</div></div>
+    {% empty %}<div class="empty">Passenger offers will appear here.</div>{% endfor %}
+    {% if offers.has_other_pages %}<nav class="pager" aria-label="Offer pages">{% if offers.has_previous %}<a href="?page={{ offers.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ offers.number }} of {{ offers.paginator.num_pages }}</span>{% if offers.has_next %}<a href="?page={{ offers.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+  </section>
+</div>
+{% endblock %}

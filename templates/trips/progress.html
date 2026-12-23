@@ -1,0 +1,4 @@
+{% load static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shared trip progress</title><link rel="stylesheet" href="{% static 'css/carpool.css' %}"></head><body>
+<main class="container"><section class="auth-card"><h1>{{ start }} → {{ end }}</h1><p>Departure {{ departure|date:"j M, g:i A" }} · {{ service_zone }}</p>
+<p>{{ status }}{% if status == "In Progress" %} · Last reported stop {{ last }} · {{ time|date:"j M, g:i A" }}{% endif %}</p>
+<p class="muted">The driver marks stops manually. Refresh for updates. This page cannot show a live GPS position or contact emergency services.</p></section></main></body></html>

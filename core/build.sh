@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-set -o errexit
-
-pip install -r requirements.txt
+set -euo pipefail
+python -m pip install -r requirements.txt
 python manage.py collectstatic --noinput
-python manage.py migrate
+# Run migrations as a separate, single release step after backup.

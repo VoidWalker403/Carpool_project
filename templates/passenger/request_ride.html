@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Request a ride · Carpool{% endblock %}
+{% block content %}
+<section class="form-section">
+  <a href="{% url 'passenger_dashboard' %}">← Find rides</a>
+  <div class="panel" style="margin-top:16px">
+    <h1>Request a ride</h1>
+    <p class="muted">Times use {{ timezone }}. Drivers with a pickup within one hour of your preferred time can send an offer. The request is not a confirmed booking.</p>
+    {% if stops %}<div class="actions"><button hidden class="button secondary small" id="nearest" type="button">Use nearest pickup</button></div>
+    <p class="meta" id="nearby-status" aria-live="polite">Optional. Your device uses your position to suggest a pickup. Carpool receives only your selected stop.</p>
+    {{ stops|json_script:"stops" }}<script src="{% static 'js/stops.js' %}" defer></script>{% endif %}
+    <form method="post" style="margin-top:20px">{% csrf_token %}{{ form.as_p }}<button class="button" type="submit">Send request</button></form>
+  </div>
+</section>
+{% endblock %}
