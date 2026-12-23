@@ -10,7 +10,7 @@
     {% for trip in trips %}
     <article class="ride">
       <div class="segment"><div class="route">{{ trip.start_node.name }} <span class="arrow">→</span> {{ trip.end_node.name }}</div><span class="status {{ trip.status }}">{{ trip.get_status_display }}</span></div>
-      <p class="meta">{{ trip.departure_time|date:"D, j M · g:i A"|default:"Not scheduled (legacy trip)" }} · {{ trip.booked }} of {{ trip.max_passengers }} seats reserved</p>
+      <p class="meta">{{ trip.departure_time|date:"D, j M · g:i A"|default:"Not scheduled (legacy trip)" }} · {{ trip.booked }} booking{{ trip.booked|pluralize }} · {{ trip.max_passengers }} seats per segment</p>
       <div class="actions"><a href="{% url 'web_trip_detail' trip.pk %}" class="button secondary small">Manage trip</a></div>
     </article>
     {% empty %}<div class="empty">No trips yet. {% if service_active and driver_approved %}<a href="{% url 'offer_ride' %}">Publish your first ride</a> to start receiving requests.{% endif %}</div>{% endfor %}

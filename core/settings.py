@@ -243,3 +243,10 @@ if not DEBUG and (not EMAIL_HOST or not os.getenv("MAIL_FROM")):
 SECURE_REFERRER_POLICY = "no-referrer"
 SESSION_COOKIE_AGE = 86400
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
+
+from decimal import Decimal
+CARPOOL_REVIEWED_ROADS = not DEBUG or os.getenv("CARPOOL_REVIEWED_ROADS") == "1"
+CARPOOL_MAX_DETOUR_SECONDS = 1200
+CARPOOL_INR_PER_KM = Decimal(os.getenv("CARPOOL_INR_PER_KM", "0" if not DEBUG else "3"))
+if not CARPOOL_INR_PER_KM.is_finite() or not 0 <= CARPOOL_INR_PER_KM <= 100:
+    raise ImproperlyConfigured("Configure CARPOOL_INR_PER_KM between 0 and 100.")

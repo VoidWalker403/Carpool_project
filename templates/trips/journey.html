@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Trip details · Carpool{% endblock %}
+{% block content %}
+<div class="header"><div><h1>{{ offer.carpool_request.pickup_node }} → {{ offer.carpool_request.destination_node }}</h1>
+<p>Trip #{{ offer.trip_id }} · {{ offer.trip.departure_time|date:"j M, g:i A" }} · {{ offer.trip.get_status_display }}</p></div>
+<a class="button secondary" href="{% url 'report_trip' offer.trip_id %}">Report issue</a></div>
+<div class="grid">
+<section class="panel stack"><h2>Journey progress</h2>
+{% if offer.pickup_eta %}<p>Scheduled pickup {{ offer.pickup_eta|date:"j M, g:i A" }} · Drop-off {{ offer.dropoff_eta|date:"j M, g:i A" }}</p>{% endif %}
+{% if offer.trip.status == 'in_progress' %}<p>Last stop marked by driver · {{ offer.trip.current_node }}</p>{% endif %}
+<ol class="stop-list">{% for stop in offer.trip.route_nodes.all %}<li>{{ stop.node }} {% if stop.visited and offer.trip.status == 'in_progress' %}✓{% endif %}</li>{% endfor %}</ol>
+<h3>Share progress with a trusted contact</h3>
+<p class="muted">Anyone with the link can see pickup, destination, departure and the last driver-reported stop. It expires in up to 12 hours or when the trip closes. This service does not monitor your safety.</p>
+<form method="post" action="{% url 'sharing' offer.pk %}">{% csrf_token %}
+{% if share %}<label>Copy this link<input readonly value="{{ share_url }}"></label><p>Expires {{ share.expires|date:"j M · g:i A" }}</p><button class="button danger" name="action" value="revoke">Revoke link</button>
+{% else %}<button class="button secondary" name="action" value="share">Create sharing link</button>{% endif %}</form>
+</section>
+<section class="panel stack"><h2>Pickup messages</h2><p class="muted">Visible to the two people on this booking. Refresh to see replies. Avoid sharing sensitive details.</p>
+{% for item in chat %}<div class="ride"><h3>{{ item.sender.username }} · {{ item.created_at|date:"g:i A" }}</h3><p>{{ item.body|linebreaksbr }}</p></div>{% empty %}<p class="empty">Arrange a meeting point here.</p>{% endfor %}
+<form method="post">{% csrf_token %}{{ form.as_p }}<button class="button">Send message</button></form></section>
+</div>
+{% endblock %}

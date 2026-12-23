@@ -23,7 +23,7 @@ class Command(BaseCommand):
         names = ["Demo North Gate", "Demo Market Square", "Demo Central Station", "Demo Library"]
         a, b, c, d = [Node.objects.get_or_create(name=name)[0] for name in names]
         for source, destination in [(a, b), (b, c), (b, d), (d, c), (c, b), (b, a), (c, d), (d, b)]:
-            Edge.objects.get_or_create(source=source, destination=destination)
+            Edge.objects.get_or_create(source=source, destination=destination,defaults={"distance_m":1500,"travel_seconds":300})
         users = []
         for username, role in [("demo-driver", "Drivers"), ("demo-passenger", "Passengers")]:
             user, created = get_user_model().objects.get_or_create(username=username)

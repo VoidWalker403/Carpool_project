@@ -3,7 +3,7 @@
 {% block content %}
 <a href="{% url 'driver_dashboard' %}">← Your trips</a>
 <div class="header" style="margin-top:16px">
-  <div><h1>{{ trip.start_node.name }} → {{ trip.end_node.name }}</h1><p class="muted">{{ trip.departure_time|date:"D, j M · g:i A"|default:"Unscheduled (legacy trip)" }} · {{ trip.seats_remaining }} of {{ trip.max_passengers }} seats available</p></div>
+  <div><h1>{{ trip.start_node.name }} → {{ trip.end_node.name }}</h1><p class="muted">{{ trip.departure_time|date:"D, j M · g:i A"|default:"Unscheduled (legacy trip)" }} · {{ trip.seats_remaining }} of {{ trip.max_passengers }} seats available end to end{% if trip.duration_minutes %} · {{ trip.duration_minutes }} min · {{ trip.distance_m }} m{% endif %}</p></div>
   <span class="status {{ trip.status }}">{{ trip.get_status_display }}</span>
 </div>
 <div class="grid">
@@ -34,7 +34,7 @@
   <section class="panel">
     <h2>Offers &amp; reservations</h2>
     {% for offer in offers %}
-      <div class="detail-row"><div><h3>{{ offer.carpool_request.passenger.username }}</h3><p class="meta">{{ offer.carpool_request.pickup_node.name }} → {{ offer.carpool_request.destination_node.name }} · ₹{{ offer.fare }}</p></div><span class="status {{ offer.status }}">{{ offer.get_status_display }}</span></div>
+      <div class="detail-row"><div><h3>{{ offer.carpool_request.passenger.username }}</h3>{% if offer.status == "confirmed" and offer.carpool_request.status == "confirmed" %}<a href="{% url 'journey' offer.pk %}">Trip details &amp; messages</a>{% endif %}<p class="meta">{{ offer.carpool_request.pickup_node.name }} → {{ offer.carpool_request.destination_node.name }} · ₹{{ offer.fare }}</p></div><span class="status {{ offer.status }}">{{ offer.get_status_display }}</span></div>
     {% empty %}<div class="empty">Passenger offers will appear here.</div>{% endfor %}
     {% if offers.has_other_pages %}<nav class="pager" aria-label="Offer pages">{% if offers.has_previous %}<a href="?page={{ offers.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ offers.number }} of {{ offers.paginator.num_pages }}</span>{% if offers.has_next %}<a href="?page={{ offers.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
   </section>

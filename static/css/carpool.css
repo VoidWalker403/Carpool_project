@@ -72,3 +72,10 @@ input[type=radio],input[type=checkbox]{accent-color:var(--green)}
 .skip-link:focus{top:10px}
 @media(max-width:850px){.grid{grid-template-columns:1fr}.container{padding:25px 18px}.topbar-inner{padding:12px 18px}.username{display:none}.filter{grid-template-columns:1fr 1fr}.filter button{grid-column:1/-1}}
 @media(max-width:520px){nav{gap:10px}.topbar-inner{gap:8px}.brand{font-size:1.05rem}.panel,.auth-card{padding:17px}.ride{padding:14px}.filter{grid-template-columns:1fr}.segment{flex-wrap:wrap}.detail-row{align-items:flex-start;flex-direction:column}.topbar nav>a:not(.button){font-size:.8rem}}
+[hidden]{display:none!important}
+p,h1,h2,h3,.route,.username,.ride,.detail-row>div{overflow-wrap:anywhere}
+.grid>*{min-width:0}
+summary{cursor:pointer;font-weight:650;color:var(--green)}
+@media(max-width:720px){
+.topbar-inner{flex-wrap:wrap}.topbar nav{width:100%;gap:12px;justify-content:flex-start;flex-wrap:wrap}.topbar nav form{margin-left:auto}
+}

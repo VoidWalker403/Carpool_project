@@ -15,12 +15,12 @@
     {% for trip in rides %}
     <article class="ride">
       <div class="segment"><div class="route">{{ trip.start_node.name }} <span class="arrow">→</span> {{ trip.end_node.name }}</div></div>
-      <p class="meta">{{ trip.departure_time|date:"D, j M · g:i A" }} · Driver {{ trip.driver.username }} · {{ trip.seats_remaining }} seat{{ trip.seats_remaining|pluralize }} left</p>
-      {% if service_active %}<div class="actions"><a class="button small" href="{% url 'request_ride' %}?trip={{ trip.pk }}">Request this route</a></div>{% endif %}
+      <p class="meta">{{ trip.departure_time|date:"D, j M · g:i A" }}{% if trip.duration_minutes %} · {{ trip.duration_minutes }} min end to end{% endif %} · Driver {{ trip.driver.username }} · {{ trip.available_count }} seat{{ trip.available_count|pluralize }} left</p>
+      {% if service_active %}<div class="actions"><a class="button small" href="{% url 'request_ride' %}?trip={{ trip.pk }}&amp;origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}">Request this route</a></div>{% endif %}
     </article>
     {% empty %}<div class="empty">No matching rides right now. {% if service_active %}Create a request so drivers can see your journey.{% endif %}</div>{% endfor %}
   </div>
-  {% if rides.has_other_pages %}<nav class="pager" aria-label="Available ride pages">{% if rides.has_previous %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ rides.previous_page_number }}&amp;requests_page={{ requests.number }}">Previous</a>{% endif %}<span>Page {{ rides.number }} of {{ rides.paginator.num_pages }}</span>{% if rides.has_next %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ rides.next_page_number }}&amp;requests_page={{ requests.number }}">Next</a>{% endif %}</nav>{% endif %}
+  {% if previous_ride_page or next_ride_page %}<nav class="pager" aria-label="Available ride pages">{% if previous_ride_page %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ previous_ride_page }}&amp;requests_page={{ requests.number }}">Previous</a>{% endif %}{% if next_ride_page %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ next_ride_page }}&amp;requests_page={{ requests.number }}">Next</a>{% endif %}</nav>{% endif %}
 </section>
 <section class="panel">
   <h2>My ride requests</h2>
@@ -29,13 +29,14 @@
     <article class="ride">
       <div class="segment"><div class="route">{{ ride.pickup_node.name }} <span class="arrow">→</span> {{ ride.destination_node.name }}</div><span class="status {{ ride.status }}">{{ ride.get_status_display }}</span></div>
       <p class="meta">Preferred: {{ ride.requested_departure|date:"D, j M · g:i A"|default:"Not scheduled" }}</p>
-      {% if ride.status == "pending" or ride.status == "confirmed" %}
+      {% if ride.status == "confirmed" and ride.confirmed_offer_id %}<div class="actions"><a href="{% url 'journey' ride.confirmed_offer_id %}" class="button small">Trip details &amp; messages</a></div>{% endif %}
+      {% if ride.status == "pending" or ride.status == "confirmed" and ride.confirmed_offer.trip.status == "active" %}
         <div class="actions"><form action="{% url 'web_cancel_request' ride.pk %}" method="post">{% csrf_token %}<button class="button danger small" type="submit">Cancel request</button></form></div>
       {% endif %}
       {% if ride.offers.all %}<div class="offer-list">
       {% for offer in ride.offers.all %}
       <div class="detail-row">
-        <div><h3>{{ offer.trip.driver.username }} · ₹{{ offer.fare }}</h3><p class="meta">{{ offer.trip.departure_time|date:"D, j M · g:i A"|default:"Unscheduled" }} · {{ offer.get_status_display }}</p>{% if offer.status == 'confirmed' %}<p class="meta">Trip: {{ offer.trip.get_status_display }}</p>{% if offer.trip.driver.driver_approval.approved %}<p class="meta">Reviewed vehicle: {{ offer.trip.driver.driver_approval.vehicle_description }} · {{ offer.trip.driver.driver_approval.registration_mark }}</p>{% endif %}{% endif %}</div>
+        <div><h3>{{ offer.trip.driver.username }} · ₹{{ offer.fare }}</h3><p class="meta">{{ offer.trip.departure_time|date:"D, j M · g:i A"|default:"Unscheduled" }} · {{ offer.get_status_display }}</p>{% if offer.pickup_eta %}<p class="meta">Estimated pickup {{ offer.pickup_eta|date:"j M, g:i A" }} → drop-off {{ offer.dropoff_eta|date:"j M, g:i A" }} · {{ offer.leg_m }} m</p>{% endif %}{% if offer.status == 'confirmed' %}<p class="meta">Trip: {{ offer.trip.get_status_display }}</p>{% if ride.status == "confirmed" and offer.trip.driver.driver_approval.approved %}<p class="meta">Reviewed vehicle: {{ offer.trip.driver.driver_approval.vehicle_description }} · {{ offer.trip.driver.driver_approval.registration_mark }}</p>{% endif %}{% endif %}</div>
         {% if ride.status == 'pending' and offer.status == 'pending' and offer.trip.status == 'active' and offer.trip.departure_time > now and service_active %}
           <form method="post" action="{% url 'web_confirm' ride.pk offer.pk %}">{% csrf_token %}<button class="button small" type="submit">Confirm seat</button></form>
         {% endif %}
@@ -45,7 +46,7 @@
     </article>
   {% empty %}<div class="empty">Your requests and driver offers will appear here.</div>{% endfor %}
   </div>
-  {% if requests.has_other_pages %}<nav class="pager" aria-label="Request pages">{% if requests.has_previous %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ rides.number }}&amp;requests_page={{ requests.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ requests.number }} of {{ requests.paginator.num_pages }}</span>{% if requests.has_next %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ rides.number }}&amp;requests_page={{ requests.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
+  {% if requests.has_other_pages %}<nav class="pager" aria-label="Request pages">{% if requests.has_previous %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ previous_ride_page|add:"1" }}&amp;requests_page={{ requests.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ requests.number }} of {{ requests.paginator.num_pages }}</span>{% if requests.has_next %}<a href="?origin={{ origin|urlencode }}&amp;destination={{ destination|urlencode }}&amp;rides_page={{ previous_ride_page|add:"1" }}&amp;requests_page={{ requests.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}
 </section>
 </div>
 {% endblock %}
