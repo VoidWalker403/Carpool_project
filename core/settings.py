@@ -244,7 +244,8 @@ if not DEBUG and (not EMAIL_HOST or not os.getenv("MAIL_FROM")):
     raise ImproperlyConfigured(
         "Configure SMTP_HOST and MAIL_FROM for invitations and account recovery."
     )
-SECURE_REFERRER_POLICY = "no-referrer"
+# Browsers need a same-origin Origin on form POST for Django CSRF checks.
+SECURE_REFERRER_POLICY = "same-origin"
 SESSION_COOKIE_AGE = 86400
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 

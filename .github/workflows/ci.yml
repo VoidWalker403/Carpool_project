@@ -54,7 +54,7 @@ jobs:
           server=$!
           trap 'kill "$server" || true' EXIT
           curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8321/health/
-          python scripts/browser_smoke.py
+          python scripts/browser_smoke.py || { tail -n 35 "$RUNNER_TEMP/django.log"; exit 1; }
       - name: Restore rehearsal and production container smoke
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
