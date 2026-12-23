@@ -64,7 +64,7 @@ def signup(request):
             user = form.save()
             group, _ = Group.objects.get_or_create(name=form.cleaned_data["role"])
             user.groups.add(group)
-        login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+        login(request, user, backend="accounts.backends.MemberBackend")
         return redirect("post_login")
     return render(request, "registration/signup.html", {"form": form})
 

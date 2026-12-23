@@ -17,7 +17,7 @@ services:
     image: redis:7-alpine
   web:
     build: .
-    environment:
+    environment: &app_env
       DJANGO_DEBUG: "1"
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
       POSTGRES_DB: carpool
@@ -33,5 +33,15 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+  worker:
+    build: .
+    command: ["python", "manage.py", "run_worker"]
+    environment: *app_env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: on-failure
 volumes:
   pgdata:

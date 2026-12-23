@@ -106,7 +106,7 @@ class Command(BaseCommand):
         )
         for pk in list(due.values_list("pk", flat=True)[:200]):
             with transaction.atomic():
-                offer = due.select_for_update().filter(pk=pk).first()
+                offer = due.select_for_update(of=("self",)).filter(pk=pk).first()
                 if not offer:
                     continue
                 offer.reminder_sent = True

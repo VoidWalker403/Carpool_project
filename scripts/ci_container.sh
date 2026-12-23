@@ -25,6 +25,7 @@ export HSTS_SUBDOMAINS=1 HSTS_PRELOAD=1
 opts=(--network host -e DJANGO_DEBUG -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES_PASSWORD -e POSTGRES_HOST -e POSTGRES_SSLMODE -e DJANGO_SECRET_KEY -e DJANGO_ALLOWED_HOSTS -e CARPOOL_ORIGIN -e REDIS_URL -e SMTP_HOST -e MAIL_FROM -e DJANGO_TRUST_PROXY_HTTPS -e HSTS_SUBDOMAINS -e HSTS_PRELOAD)
 docker run --rm "${opts[@]}" carpool-ci python manage.py check --deploy --fail-level WARNING
 docker run --rm "${opts[@]}" carpool-ci python manage.py migrate --check
+docker run --rm "${opts[@]}" carpool-ci python manage.py run_worker --once
 docker run --name carpool-check -d "${opts[@]}" carpool-ci
 trap 'docker logs carpool-check; docker rm -f carpool-check' EXIT
 curl -fsS --retry 15 --retry-delay 2 --retry-connrefused -H 'X-Forwarded-Proto: https' http://localhost:8000/ready/ | grep -q true

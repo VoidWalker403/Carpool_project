@@ -158,7 +158,7 @@ REST_FRAMEWORK = {
 }
 
 AUTHENTICATION_BACKENDS = [
-    "django.contrib.auth.backends.ModelBackend",
+    "accounts.backends.MemberBackend",
 ]
 
 SITE_ID = 1
@@ -207,6 +207,8 @@ if os.getenv("REDIS_URL"):
 # Closed pilot defaults: operators provision accounts and verify drivers offline.
 CARPOOL_OPEN_REGISTRATION = DEBUG
 CARPOOL_REQUIRE_DRIVER_APPROVAL = not DEBUG
+CARPOOL_REQUIRE_VERIFIED_MEMBER = not DEBUG
+CARPOOL_START_PAUSED = not DEBUG
 
 # Use an operator-supplied canonical origin for all links in email.
 from urllib.parse import urlsplit

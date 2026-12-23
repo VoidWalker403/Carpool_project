@@ -1,4 +1,4 @@
-"""Directed graph matching for a curated stop network (hops, not road kilometres)."""
+"""Travel-time routing and distance-based contributions for a curated stop network."""
 
 from collections import defaultdict, deque
 from decimal import ROUND_HALF_UP, Decimal

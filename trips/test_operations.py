@@ -158,3 +158,30 @@ class OperationsTests(BookingMixin, TestCase):
         self.assertTrue(
             BookingNotice.objects.filter(recipient=self.p1, kind="arrival").exists()
         )
+
+    def test_report_review_notifies_only_the_reporter_once(self):
+        from django.contrib import admin
+        from .models import TripReport
+
+        offer = self.confirmed()
+        report = TripReport.objects.create(
+            trip=offer.trip,
+            reporter=self.p1,
+            category="no_show",
+            description="No vehicle at pickup.",
+        )
+        handler = admin.site._registry[TripReport]
+        report.status = "reviewing"
+        for _ in range(2):
+            handler.save_model(None, report, None, True)
+        update = BookingNotice.objects.get(kind="report_status")
+        self.assertEqual(update.recipient_id, self.p1.pk)
+        self.assertNotIn(report.description, update.message)
+
+    def test_worker_heartbeat(self):
+        from django.core.cache import cache
+
+        cache.delete("carpool:last-processing")
+        before = timezone.now()
+        call_command("run_worker", once=True, stdout=StringIO())
+        self.assertGreaterEqual(cache.get("carpool:last-processing"), before)

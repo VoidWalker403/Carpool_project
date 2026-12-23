@@ -13,9 +13,6 @@ class Post(models.Model):
         return f"{self.user.username} - {self.created_at}"
 
 
-from django.db import models
-
-
 class Node(models.Model):
     """Represents a physical location or waypoint on the road network."""
 

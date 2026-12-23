@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.contrib import admin
 from django.utils.html import format_html
 
@@ -126,14 +127,25 @@ class TripReportAdmin(admin.ModelAdmin):
     list_filter = ("status", "category")
     search_fields = ("reporter__username",)
 
+    @transaction.atomic
+    def save_model(self, request, obj, form, change):
+        from .models import BookingNotice
+
+        previous = TripReport.objects.select_for_update().get(pk=obj.pk)
+        super().save_model(request, obj, form, change)
+        if previous.status != obj.status:
+            BookingNotice.objects.create(
+                recipient_id=previous.reporter_id,
+                kind="report_status",
+                message=f"Report #{obj.pk} is now {obj.get_status_display().lower()}. Review it in Support.",
+            )
+
     def has_add_permission(self, request):
         return False
 
     def has_delete_permission(self, request, obj=None):
         return False
 
-
-from django.db import transaction
 
 from .models import Contribution, ProviderEvent
 
