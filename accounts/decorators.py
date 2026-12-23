@@ -1,19 +1,19 @@
-from django.shortcuts import redirect
+from functools import wraps
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 
-def driver_required(view_func):
-    def wrapper(request, *args, **kwargs):
-        if not request.user.is_authenticated:
-            return redirect('/login/')
-        if not request.user.groups.filter(name='Drivers').exists():
-            return redirect('/passenger/')  # passengers can't access driver pages
-        return view_func(request, *args, **kwargs)
-    return wrapper
 
-def passenger_required(view_func):
-    def wrapper(request, *args, **kwargs):
-        if not request.user.is_authenticated:
-            return redirect('/login/')
-        if not request.user.groups.filter(name='Passengers').exists():
-            return redirect('/driver/')  # drivers can't access passenger pages
-        return view_func(request, *args, **kwargs)
-    return wrapper
+def role_required(name):
+    def decorate(view):
+        @login_required
+        @wraps(view)
+        def wrapper(request, *args, **kwargs):
+            if not request.user.groups.filter(name=name).exists():
+                raise PermissionDenied("This page requires a different carpool role.")
+            return view(request, *args, **kwargs)
+        return wrapper
+    return decorate
+
+
+driver_required = role_required("Drivers")
+passenger_required = role_required("Passengers")

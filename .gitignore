@@ -18,3 +18,7 @@ Thumbs.db
 
 .vscode/
 
+.venv/
+.pytest_cache/
+.coverage
+htmlcov/

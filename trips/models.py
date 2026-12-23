@@ -12,23 +12,35 @@ class Trip(models.Model):
 
     driver = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name='trips'
     )
     start_node = models.ForeignKey(
-        Node, on_delete=models.CASCADE, related_name='trips_starting_here'
+        Node, on_delete=models.PROTECT, related_name='trips_starting_here'
     )
     end_node = models.ForeignKey(
-        Node, on_delete=models.CASCADE, related_name='trips_ending_here'
+        Node, on_delete=models.PROTECT, related_name='trips_ending_here'
     )
     current_node = models.ForeignKey(
         Node, on_delete=models.SET_NULL,
         null=True, blank=True, related_name='driver_currently_here'
     )
+    departure_time = models.DateTimeField(null=True, blank=True, db_index=True)
     max_passengers = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(max_passengers__gte=1), name="trip_positive_capacity"),
+            models.CheckConstraint(condition=~models.Q(start_node=models.F("end_node")), name="trip_distinct_stops"),
+        ]
+        indexes = [models.Index(fields=["status", "departure_time"], name="trip_status_departure")]
+
+    @property
+    def seats_remaining(self):
+        return max(0, self.max_passengers - self.driver_offers.filter(status="confirmed").count())
 
     def __str__(self):
         return f"Trip by {self.driver} | {self.start_node} → {self.end_node} [{self.status}]"
@@ -37,7 +49,7 @@ class Trip(models.Model):
 class TripRoute(models.Model):
     
     trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name='route_nodes')
-    node = models.ForeignKey(Node, on_delete=models.CASCADE)
+    node = models.ForeignKey(Node, on_delete=models.PROTECT)
     order = models.PositiveIntegerField() 
     visited = models.BooleanField(default=False) 
 
@@ -53,25 +65,31 @@ class CarpoolRequest(models.Model):
         ('pending', 'Pending'),
         ('confirmed', 'Confirmed'),
         ('cancelled', 'Cancelled'),
+        ('completed', 'Completed'),
     ]
 
     passenger = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name='carpool_requests'
     )
     pickup_node = models.ForeignKey(
-        Node, on_delete=models.CASCADE, related_name='pickup_requests'
+        Node, on_delete=models.PROTECT, related_name='pickup_requests'
     )
     destination_node = models.ForeignKey(
-        Node, on_delete=models.CASCADE, related_name='destination_requests'
+        Node, on_delete=models.PROTECT, related_name='destination_requests'
     )
+    requested_departure = models.DateTimeField(null=True, blank=True, db_index=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     confirmed_offer = models.OneToOneField(
         'DriverOffer', on_delete=models.SET_NULL,
         null=True, blank=True, related_name='confirmed_for_request'
     )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "requested_departure"], name="request_status_departure")]
+        constraints = [models.CheckConstraint(condition=~models.Q(pickup_node=models.F("destination_node")), name="request_distinct_stops")]
 
     def __str__(self):
         return f"Request by {self.passenger} | {self.pickup_node} → {self.destination_node} [{self.status}]"
@@ -90,11 +108,18 @@ class DriverOffer(models.Model):
     carpool_request = models.ForeignKey(
         CarpoolRequest, on_delete=models.CASCADE, related_name='offers'
     )
-    detour_nodes = models.JSONField(default=list)   # ordered list of extra node IDs
-    detour_distance = models.IntegerField(default=0)  # number of extra nodes
+    detour_nodes = models.JSONField(default=list)  # passenger leg, including pickup and drop-off
+    proposed_route = models.JSONField(default=list)  # full driver route at quote time
+    detour_distance = models.IntegerField(default=0)  # extra hops
     fare = models.DecimalField(max_digits=8, decimal_places=2, default=0.00)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["trip", "carpool_request"], condition=models.Q(status__in=["pending", "confirmed"]), name="one_open_trip_request_offer"),
+            models.UniqueConstraint(fields=["carpool_request"], condition=models.Q(status="confirmed"), name="one_confirmed_offer_per_request"),
+        ]
 
     def __str__(self):
         return f"Offer by {self.trip.driver} for request {self.carpool_request.id} [{self.status}]"

@@ -31,3 +31,16 @@ class LiveLocation(models.Model):
 
     def __str__(self):
         return f"{self.user.username} @ ({self.lat}, {self.lng})"
+
+
+class DriverApproval(models.Model):
+    """Manual operator approval; do not store identity-document scans here."""
+    driver = models.OneToOneField(User, on_delete=models.PROTECT, related_name="driver_approval")
+    approved = models.BooleanField(default=False)
+    vehicle_description = models.CharField(max_length=120, blank=True)
+    registration_mark = models.CharField(max_length=24, blank=True)
+    reviewed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="driver_reviews")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.driver.username}: {'approved' if self.approved else 'not approved'}"

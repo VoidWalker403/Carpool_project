@@ -9,8 +9,8 @@ class ServiceStatusAdmin(admin.ModelAdmin):
 
     def status_display(self, obj):
         if obj.is_active:
-            return format_html('<span style="color:green; font-weight:bold;">✅ Active</span>')
-        return format_html('<span style="color:red; font-weight:bold;">🚫 Suspended</span>')
+            return format_html('<span style="color:green; font-weight:bold;">{}</span>', 'Active')
+        return format_html('<span style="color:red; font-weight:bold;">{}</span>', 'Suspended')
     status_display.short_description = "Service Status"
 
     def has_add_permission(self, request):

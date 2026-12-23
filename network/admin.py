@@ -23,5 +23,5 @@ class EdgeAdmin(admin.ModelAdmin):
     autocomplete_fields = ('source', 'destination')
 
     def arrow(self, obj):
-        return format_html('→')
+        return '→'
     arrow.short_description = ''

@@ -22,3 +22,20 @@ class PostViewSet(viewsets.ModelViewSet):
         serializer.save(user=self.request.user)
 
 
+
+
+from rest_framework.generics import ListAPIView
+from .models import Node
+from .serializers import NodeSerializer
+
+
+class NodeListView(ListAPIView):
+    serializer_class = NodeSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = Node.objects.all()
+        query = self.request.query_params.get("q", "").strip()[:100]
+        if query:
+            queryset = queryset.filter(name__icontains=query)
+        return queryset

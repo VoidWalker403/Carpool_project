@@ -1,0 +1,38 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}Carpool{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/carpool.css' %}">
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to main content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{% url 'post_login' %}"><span class="brand-mark" aria-hidden="true">C</span> Carpool</a>
+      {% if user.is_authenticated %}
+      <nav aria-label="Main navigation">
+        <a href="{% url 'post_login' %}">Dashboard</a>
+        {% if user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
+        <span class="username">{{ user.username }}</span>
+        <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="button secondary small" type="submit">Sign out</button></form>
+      </nav>
+      {% else %}
+      <nav aria-label="Main navigation"><a href="{% url 'login' %}">Sign in</a><a class="button small" href="{% url 'signup' %}">Create account</a></nav>
+      {% endif %}
+    </div>
+  </header>
+  <main id="main" class="container">
+    {% if messages %}
+    <div class="messages" aria-live="polite">
+      {% for message in messages %}<p class="message {{ message.tags }}">{{ message }}</p>{% endfor %}
+    </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="container footer">Carpool · Shared journeys on a curated stop network. No in-app payments or continuous GPS tracking.</footer>
+</body>
+</html>

@@ -3,15 +3,29 @@ from django.utils.html import format_html
 from .models import Trip, TripRoute, CarpoolRequest, DriverOffer
 
 
+class ReadOnlyAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 class TripRouteInline(admin.TabularInline):
     model = TripRoute
     extra = 0
     readonly_fields = ('node', 'order', 'visited')
     can_delete = False
 
+    def has_add_permission(self, request, obj=None):
+        return False
+
 
 @admin.register(Trip)
-class TripAdmin(admin.ModelAdmin):
+class TripAdmin(ReadOnlyAdmin):
     list_display = ('id', 'driver', 'start_node', 'end_node', 'current_node', 'max_passengers', 'status_display', 'created_at')
     list_filter = ('status',)
     search_fields = ('driver__username',)
@@ -38,14 +52,14 @@ class TripAdmin(admin.ModelAdmin):
 
 
 @admin.register(CarpoolRequest)
-class CarpoolRequestAdmin(admin.ModelAdmin):
+class CarpoolRequestAdmin(ReadOnlyAdmin):
     list_display = ('id', 'passenger', 'pickup_node', 'destination_node', 'status', 'created_at')
     list_filter = ('status',)
     readonly_fields = ('passenger', 'pickup_node', 'destination_node', 'confirmed_offer')
 
 
 @admin.register(DriverOffer)
-class DriverOfferAdmin(admin.ModelAdmin):
+class DriverOfferAdmin(ReadOnlyAdmin):
     list_display = ('id', 'trip', 'carpool_request', 'detour_distance', 'fare', 'status')
     list_filter = ('status',)
     readonly_fields = ('trip', 'carpool_request', 'detour_nodes', 'detour_distance', 'fare')
