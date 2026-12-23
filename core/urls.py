@@ -28,6 +28,7 @@ urlpatterns = [
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     path("post-login/", post_login_redirect, name="post_login"),
     path("", include("accounts.urls")),
+    path("", include("accounts.identity_urls")),
     path("api/trips/", include("trips.urls")),
     path("updates/", support_views.notices, name="notices"),
     path("updates/read/", support_views.mark_notices_read, name="mark_notices_read"),

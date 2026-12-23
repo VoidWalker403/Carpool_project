@@ -2,7 +2,7 @@
 {% block title %}Driver dashboard · Carpool{% endblock %}
 {% block content %}
 <div class="header"><div><h1>Driver dashboard</h1><p class="muted">Publish rides, match passengers, and manage your journeys.</p></div>{% if service_active and driver_approved %}<a class="button" href="{% url 'offer_ride' %}">+ Publish a ride</a>{% endif %}</div>
-{% if not driver_approved %}<p class="notice warning">Driver approval is required. Contact the pilot operator to verify your eligibility and vehicle before publishing.</p>{% endif %}
+{% if not driver_approved %}<p class="notice warning">Driver approval is required. <a href="{% url 'vehicle' %}">Submit your vehicle for review</a> before publishing.</p>{% endif %}
 {% if not service_active %}<p class="notice warning">New bookings are temporarily suspended. You can still manage existing trips.</p>{% endif %}
 <section class="panel">
   <h2>Your trips</h2>

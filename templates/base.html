@@ -19,11 +19,11 @@
         <a href="{% url 'notices' %}">Updates</a>
         <a href="{% url 'support' %}">Support</a>
         {% if user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
-        <span class="username">{{ user.username }}</span>
+        <a href="{% url 'profile' %}">Account</a>
         <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="button secondary small" type="submit">Sign out</button></form>
       </nav>
       {% else %}
-      <nav aria-label="Main navigation"><a href="{% url 'login' %}">Sign in</a><a class="button small" href="{% url 'signup' %}">Create account</a></nav>
+      <nav aria-label="Main navigation"><a href="{% url 'login' %}">Sign in</a>{% if open_signup %}<a class="button small" href="{% url 'signup' %}">Create account</a>{% endif %}</nav>
       {% endif %}
     </div>
   </header>
@@ -35,6 +35,6 @@
     {% endif %}
     {% block content %}{% endblock %}
   </main>
-  <footer class="container footer">Carpool · Shared journeys on a curated stop network. No in-app payments or continuous GPS tracking.</footer>
+  <footer class="container footer">Carpool · Times shown in {{ service_zone }} · Stop updates are entered by drivers.</footer>
 </body>
 </html>
