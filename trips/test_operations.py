@@ -210,3 +210,67 @@ class OperationsTests(BookingMixin, TestCase):
         )
         with self.assertRaisesRegex(ValidationError, "measurements"):
             services.start_trip(self.driver, trip.pk)
+
+    @override_settings(
+        EMAIL_HOST="smtp.example.invalid", SUPPORT_EMAIL="support@example.org"
+    )
+    def test_safety_case_takes_priority_and_alert_retries_privately(self):
+        from unittest.mock import patch
+        from .models import TripReport
+
+        offer = self.confirmed()
+        self.client.force_login(self.p1)
+        url = reverse("report_trip", args=[offer.trip_id])
+        for category in ("route", "safety"):
+            self.assertEqual(
+                self.client.post(
+                    url,
+                    {"category": category, "description": "Sensitive pickup concern."},
+                ).status_code,
+                302,
+            )
+        self.assertContains(
+            self.client.post(url, {"category": "safety", "description": "Duplicate"}),
+            "already open",
+        )
+        case = TripReport.objects.get(category="safety")
+        self.assertContains(
+            self.client.get(reverse("support")), "mailto:support@example.org"
+        )
+        with patch(
+            "trips.management.commands.process_trips.send_mail",
+            side_effect=OSError("offline"),
+        ):
+            call_command("process_trips", stdout=StringIO())
+        case.refresh_from_db()
+        self.assertEqual(case.alert_attempts, 1)
+        self.assertIsNone(case.alert_sent)
+        call_command("process_trips", stdout=StringIO())
+        self.assertFalse(mail.outbox)
+        case.alert_retry_at = timezone.now() - timedelta(minutes=1)
+        case.save()
+        for _ in range(2):
+            call_command("process_trips", stdout=StringIO())
+        self.assertEqual(len(mail.outbox), 1)
+        alert = mail.outbox[0]
+        self.assertEqual(alert.to, ["support@example.org"])
+        self.assertIn(f"#{case.pk}", alert.body)
+        for value in (case.description, self.p1.username, self.b.name):
+            self.assertNotIn(value, alert.body)
+
+    @override_settings(
+        EMAIL_HOST="smtp.example.invalid", SUPPORT_EMAIL="support@example.org"
+    )
+    def test_resolved_safety_report_never_sends_late_alert(self):
+        from .models import TripReport
+
+        offer = self.confirmed()
+        TripReport.objects.create(
+            trip=offer.trip,
+            reporter=self.p1,
+            category="safety",
+            description="Handled.",
+            status="resolved",
+        )
+        call_command("process_trips", stdout=StringIO())
+        self.assertFalse(mail.outbox)

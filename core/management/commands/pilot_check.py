@@ -37,6 +37,10 @@ def blockers():
         or settings.DEFAULT_FROM_EMAIL.endswith(("@localhost", ".invalid"))
     ):
         yield "Set real SMTP and sender settings and test delivery separately."
+    if not settings.SUPPORT_EMAIL or settings.SUPPORT_EMAIL.endswith(
+        (".invalid", "@localhost")
+    ):
+        yield "Supply a monitored CARPOOL_SUPPORT_EMAIL."
     if settings.PAYMENT_TEST:
         yield "Remove sandbox checkout credentials before carrying passengers."
     last = cache.get("carpool:last-processing")

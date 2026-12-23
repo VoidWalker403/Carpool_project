@@ -22,3 +22,10 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+
+.env.*
+!.env.example
+*.dump
+*.pem
+*.key
+.ruff_cache/

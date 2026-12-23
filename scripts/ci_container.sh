@@ -26,6 +26,18 @@ opts=(--network host -e DJANGO_DEBUG -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES
 docker run --rm "${opts[@]}" carpool-ci python manage.py check --deploy --fail-level WARNING
 docker run --rm "${opts[@]}" carpool-ci python manage.py migrate --check
 docker run --rm "${opts[@]}" carpool-ci python manage.py run_worker --once
+# An isolated demo database must never pass the operator launch check.
+if docker run --rm "${opts[@]}" carpool-ci python manage.py pilot_check > "$RUNNER_TEMP/preflight.log" 2>&1; then
+  echo "Unexpectedly allowed release of demo data"
+  exit 1
+fi
+grep -q 'Remove demo data' "$RUNNER_TEMP/preflight.log"
+grep -q 'Supply reviewed roads' "$RUNNER_TEMP/preflight.log"
+if grep -q 'No process_trips heartbeat' "$RUNNER_TEMP/preflight.log"; then
+  echo "Worker heartbeat was not shared via Redis"
+  exit 1
+fi
+echo "Production preflight rejected demo data and read the worker heartbeat."
 docker run --name carpool-check -d "${opts[@]}" carpool-ci
 trap 'docker logs carpool-check; docker rm -f carpool-check' EXIT
 curl -fsS --retry 15 --retry-delay 2 --retry-connrefused -H 'X-Forwarded-Proto: https' http://localhost:8000/ready/ | grep -q true

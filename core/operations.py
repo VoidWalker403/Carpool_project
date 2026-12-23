@@ -71,6 +71,13 @@ def overview(request):
     ]
     queue = [
         (
+            "Open safety reports awaiting email delivery",
+            TripReport.objects.filter(
+                category="safety", status="open", alert_sent=None
+            ).count(),
+            "admin:trips_tripreport_changelist",
+        ),
+        (
             "Unresolved trip reports",
             TripReport.objects.exclude(status="resolved").count(),
             "admin:trips_tripreport_changelist",

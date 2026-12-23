@@ -42,3 +42,21 @@ class LaunchTests(TestCase):
         ):
             self.assertIn(part, str(result.exception))
         self.assertFalse(ServiceStatus.objects.exists())
+
+    @override_settings(CARPOOL_START_PAUSED=True)
+    def test_admin_gate_blocks_opening_but_allows_suspension(self):
+        from unittest.mock import patch
+        from .admin import ServiceForm
+
+        item = ServiceStatus.get_status()
+        with patch("core.admin.blockers", return_value=["Check roads."]):
+            form = ServiceForm({"is_active": "on"}, instance=item)
+            self.assertFalse(form.is_valid())
+            self.assertIn("Check roads.", form.non_field_errors())
+            self.assertTrue(
+                ServiceForm(
+                    {"suspended_reason": "Maintenance"}, instance=item
+                ).is_valid()
+            )
+        with patch("core.admin.blockers", return_value=[]):
+            self.assertTrue(ServiceForm({"is_active": "on"}, instance=item).is_valid())

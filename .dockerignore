@@ -10,3 +10,9 @@ __pycache__
 staticfiles
 media
 *.log
+
+.env.*
+*.dump
+*.pem
+*.key
+.ruff_cache

@@ -19,6 +19,7 @@ from trips.models import (
     DriverOffer,
     Trip,
     TripShare,
+    TripReport,
 )
 from trips.services import WINDOW, cancel_trip
 
@@ -63,12 +64,61 @@ def deliver(pk):
     return bool(sent)
 
 
+def safety_queue(now):
+    return TripReport.objects.filter(
+        category="safety", status="open", alert_sent=None, alert_attempts__lt=5
+    ).filter(Q(alert_retry_at=None) | Q(alert_retry_at__lte=now))
+
+
+@transaction.atomic
+def alert_support(pk):
+    now = timezone.now()
+    report = (
+        safety_queue(now)
+        .select_for_update(
+            skip_locked=connection.features.has_select_for_update_skip_locked
+        )
+        .filter(pk=pk)
+        .first()
+    )
+    if not report:
+        return False
+    report.alert_attempts += 1
+    try:
+        sent = send_mail(
+            "Carpool safety report awaiting review",
+            f"Review case #{report.pk} in the restricted operator queue.\n"
+            + settings.PUBLIC_ORIGIN
+            + "/operations/",
+            settings.DEFAULT_FROM_EMAIL,
+            [settings.SUPPORT_EMAIL],
+        )
+    except OSError:
+        sent = 0
+    if sent:
+        report.alert_sent = now
+        report.alert_retry_at = None
+    else:
+        report.alert_retry_at = now + timedelta(
+            minutes=2 ** (report.alert_attempts - 1)
+        )
+    report.save(update_fields=["alert_attempts", "alert_sent", "alert_retry_at"])
+    return bool(sent)
+
+
 class Command(BaseCommand):
     help = "Expire missed departures and stale requests, send reminders and opted-in mail, and prune old chats."
 
     def handle(self, **options):
         now = timezone.now()
         expired = reminders = sent = 0
+        if settings.EMAIL_HOST and settings.SUPPORT_EMAIL:
+            for pk in list(
+                safety_queue(now)
+                .order_by("created_at", "pk")
+                .values_list("pk", flat=True)[:30]
+            ):
+                sent += alert_support(pk)
         old = Trip.objects.filter(
             status="active", departure_time__lt=now - timedelta(hours=1)
         )

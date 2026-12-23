@@ -234,6 +234,15 @@ EMAIL_HOST = os.getenv("SMTP_HOST", "")
 EMAIL_HOST_USER = os.getenv("SMTP_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 DEFAULT_FROM_EMAIL = os.getenv("MAIL_FROM", "carpool@localhost")
+SUPPORT_EMAIL = os.getenv("CARPOOL_SUPPORT_EMAIL", "").strip()
+if SUPPORT_EMAIL:
+    from django.core.validators import validate_email
+    from django.core.exceptions import ValidationError
+
+    try:
+        validate_email(SUPPORT_EMAIL)
+    except ValidationError as error:
+        raise ImproperlyConfigured("Set a valid CARPOOL_SUPPORT_EMAIL.") from error
 EMAIL_PORT = int(os.getenv("SMTP_PORT", "587"))
 EMAIL_USE_TLS = True
 EMAIL_TIMEOUT = 8

@@ -24,6 +24,7 @@ from .decorators import driver_required
 def preferences(request):
     return {
         "open_signup": settings.CARPOOL_OPEN_REGISTRATION,
+        "support_email": settings.SUPPORT_EMAIL,
         "service_zone": settings.TIME_ZONE,
         "public_origin": settings.PUBLIC_ORIGIN,
     }

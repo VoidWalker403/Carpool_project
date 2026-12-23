@@ -121,6 +121,9 @@ class TripReportAdmin(admin.ModelAdmin):
         "reporter",
         "category",
         "description",
+        "alert_sent",
+        "alert_attempts",
+        "alert_retry_at",
         "created_at",
         "updated_at",
     )
@@ -132,7 +135,7 @@ class TripReportAdmin(admin.ModelAdmin):
         from .models import BookingNotice
 
         previous = TripReport.objects.select_for_update().get(pk=obj.pk)
-        super().save_model(request, obj, form, change)
+        obj.save(update_fields=["status", "updated_at"])
         if previous.status != obj.status:
             BookingNotice.objects.create(
                 recipient_id=previous.reporter_id,

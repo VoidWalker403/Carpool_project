@@ -39,6 +39,6 @@
     {% endif %}
     {% block content %}{% endblock %}
   </main>
-  <footer class="container footer">Carpool · Times shown in {{ service_zone }} · Stop updates are entered by drivers.</footer>
+  <footer class="container footer">Carpool · Times shown in {{ service_zone }} · Stop updates are entered by drivers.{% if support_email %} · <a href="mailto:{{ support_email|urlencode:'@' }}">Contact the operator</a>{% endif %}</footer>
 </body>
 </html>
