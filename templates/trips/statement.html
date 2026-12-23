@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Contributions · Carpool{% endblock %}
+{% block content %}
+<div class="header"><div><h1>Contributions</h1><p class="muted">Your completed journeys and agreed quotes.</p></div></div>
+{% if enabled %}<p class="notice warning">Razorpay test mode. Only use test payment details. This checkout does not transfer money to drivers.</p>
+{% else %}<p class="notice">Online collection is disabled. Amounts below are trip quotes.</p>{% endif %}
+<section class="panel">{% for offer in offers %}
+<div class="detail-row"><div><h3>{{ offer.carpool_request.pickup_node }} → {{ offer.carpool_request.destination_node }}</h3>
+<p>{{ offer.trip.departure_time|date:"j M Y" }} · ₹{{ offer.fare }} {% if offer.contribution %}· {{ offer.contribution.get_state_display }} · Ref {{ offer.contribution.reference }}{% endif %}</p></div>
+{% if enabled and offer.fare >= 1 and offer.leg_m %}{% if not offer.contribution or offer.contribution.state == 'open' %}
+<form method="post" action="{% url 'checkout' offer.pk %}">{% csrf_token %}<button class="button">Test checkout</button></form>
+{% endif %}{% endif %}</div>{% empty %}<p class="empty">No completed bookings yet.</p>{% endfor %}
+<nav class="pager">{% if offers.has_previous %}<a href="?page={{ offers.previous_page_number }}">Previous</a>{% endif %}{% if offers.has_next %}<a href="?page={{ offers.next_page_number }}">Next</a>{% endif %}</nav></section>
+{% endblock %}

@@ -269,3 +269,39 @@ class TripShare(models.Model):
                 fields=["owner", "offer"], name="one_share_per_member_offer"
             )
         ]
+
+
+class Contribution(models.Model):
+    class State(models.TextChoices):
+        NEW = "new", "Awaiting link"
+        OPEN = "open", "Awaiting payment"
+        PAID = "paid", "Paid"
+        REFUND_DUE = "refund_due", "Refund queued"
+        REFUNDING = "refunding", "Refund processing"
+        REFUNDED = "refunded", "Refunded"
+        REVIEW = "review", "Needs operator review"
+
+    offer = models.OneToOneField(
+        DriverOffer, on_delete=models.PROTECT, related_name="contribution"
+    )
+    reference = models.UUIDField(default=uuid.uuid4, unique=True)
+    amount_paise = models.PositiveIntegerField()
+    state = models.CharField(
+        max_length=16, choices=State.choices, default=State.NEW, db_index=True
+    )
+    link_id = models.CharField(max_length=64, unique=True, null=True)
+    checkout_url = models.URLField(blank=True)
+    payment_id = models.CharField(max_length=64, unique=True, null=True)
+    refund_id = models.CharField(max_length=64, unique=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        permissions = [("approve_refund", "Can queue a full contribution refund")]
+
+
+class ProviderEvent(models.Model):
+    event_id = models.CharField(max_length=128, unique=True)
+    contribution = models.ForeignKey(Contribution, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=48)
+    received = models.DateTimeField(auto_now_add=True)

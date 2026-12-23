@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Operations · Carpool{% endblock %}
+{% block content %}
+<div class="header"><div><h1>Operations</h1><p class="muted">Last 30 days · Requests by creation date and trips by departure date</p></div><a class="button" href="{% url 'admin:index' %}">Open administration</a></div>
+<div class="grid"><section class="panel"><h2>Bookings</h2>
+{% for label,count in metrics %}<div class="detail-row"><span>{{ label }}</span><strong>{{ count }}</strong></div>{% endfor %}
+<p class="meta">Seat-distance measures booked passenger metres divided by total seat metres on completed, measured trips. A dash means there is insufficient distance data.</p></section>
+<section class="panel"><h2>Operator queue</h2>
+{% for label,count,url in queue %}<div class="detail-row"><a href="{% url url %}">{{ label }}</a><strong>{{ count }}</strong></div>{% endfor %}
+<div class="detail-row"><span>Undelivered emails after five attempts</span><strong>{{ failed }}</strong></div>
+<p class="meta">Last trip processing run · {{ last_run|default:"No recent heartbeat" }}</p>
+<p class="meta">Online collection · {% if enabled %}Test mode{% else %}Disabled{% endif %}</p>
+</section></div>
+{% endblock %}

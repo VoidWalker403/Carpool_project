@@ -5,6 +5,7 @@ from datetime import timedelta
 from allauth.account.models import EmailAddress
 from django.conf import settings
 from django.core.mail import send_mail
+from django.core.cache import cache
 from django.core.management.base import BaseCommand
 from django.db import connection, transaction
 from django.db.models import Q
@@ -134,4 +135,5 @@ class Command(BaseCommand):
         Conversation.objects.filter(created_at__lt=now - timedelta(days=30)).exclude(
             offer__trip__reports__status__in=["open", "reviewing"]
         ).delete()
+        cache.set("carpool:last-processing", timezone.now(), 300)
         self.stdout.write(f"Expired {expired}, reminders {reminders}, emails {sent}")

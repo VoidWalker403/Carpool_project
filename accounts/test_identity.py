@@ -125,3 +125,17 @@ class IdentityTests(TestCase):
             self.client.post(reverse("export")).json()["email"], self.user.email
         )
         self.assertEqual(self.client.get(reverse("export")).status_code, 405)
+
+    def test_operations_requires_verified_staff(self):
+        self.user.is_staff = True
+        self.user.is_superuser = True
+        self.user.save()
+        self.client.force_login(self.user)
+        url = reverse("overview")
+        self.assertEqual(self.client.get(url).status_code, 302)
+        device = TOTPDevice.objects.create(user=self.user, name="Test", confirmed=True)
+        session = self.client.session
+        session["otp_device_id"] = device.persistent_id
+        session.save()
+        self.assertContains(self.client.get(url), "Operator queue")
+        self.assertEqual(self.client.get(reverse("ready")).status_code, 200)

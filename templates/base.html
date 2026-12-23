@@ -5,6 +5,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#006c54">
+  <link rel="manifest" href="{% static 'manifest.webmanifest' %}">
+  <link rel="icon" href="{% static 'app-icon.svg' %}">
+  <script defer src="{% static 'js/register.js' %}"></script>
   <title>{% block title %}Carpool{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/carpool.css' %}">
 </head>

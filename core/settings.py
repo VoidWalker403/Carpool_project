@@ -1,5 +1,6 @@
-from pathlib import Path
 import os
+from pathlib import Path
+
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -28,8 +29,10 @@ SECURE_SSL_REDIRECT = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
-SECURE_HSTS_INCLUDE_SUBDOMAINS = False  # enable only after verifying all subdomains
-SECURE_HSTS_PRELOAD = False
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv("HSTS_SUBDOMAINS") == "1"
+SECURE_HSTS_PRELOAD = (
+    SECURE_HSTS_INCLUDE_SUBDOMAINS and os.getenv("HSTS_PRELOAD") == "1"
+)
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
@@ -64,6 +67,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "core.privacy.PrivatePages",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -245,8 +249,23 @@ SESSION_COOKIE_AGE = 86400
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 
 from decimal import Decimal
+
 CARPOOL_REVIEWED_ROADS = not DEBUG or os.getenv("CARPOOL_REVIEWED_ROADS") == "1"
 CARPOOL_MAX_DETOUR_SECONDS = 1200
 CARPOOL_INR_PER_KM = Decimal(os.getenv("CARPOOL_INR_PER_KM", "0" if not DEBUG else "3"))
 if not CARPOOL_INR_PER_KM.is_finite() or not 0 <= CARPOOL_INR_PER_KM <= 100:
     raise ImproperlyConfigured("Configure CARPOOL_INR_PER_KM between 0 and 100.")
+
+# No money moves without an explicitly configured provider. This release accepts only test keys.
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_TEST_KEY_ID", "")
+RAZORPAY_SECRET = os.getenv("RAZORPAY_TEST_SECRET", "")
+RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_TEST_WEBHOOK_SECRET", "")
+PAYMENT_TEST = bool(RAZORPAY_KEY_ID)
+if PAYMENT_TEST and (
+    not RAZORPAY_KEY_ID.startswith("rzp_test_")
+    or not RAZORPAY_SECRET
+    or not RAZORPAY_WEBHOOK_SECRET
+):
+    raise ImproperlyConfigured(
+        "Set matching Razorpay test credentials and a webhook secret."
+    )
