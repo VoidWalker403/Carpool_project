@@ -1,12 +1,12 @@
 # Carpool
 
-A scheduled carpool platform for a curated network of stops, built on the original Django/DRF project. Drivers publish a route and capacity; passengers publish a journey request; compatible drivers send a fixed quote; passengers confirm one offer. The driver can follow the planned stops through completion. Booking changes create private in-app updates and append-only application events; participants can submit a trip issue for operator review.
+Carpool is a Django web application for an invitation-only group sharing scheduled rides between reviewed meeting points. Drivers publish departures. Passengers request a pickup and choose a fixed offer. Both sides can exchange messages, track driver-reported stops, cancel before departure and report issues.
 
-**Status:** controlled-pilot candidate, not a publicly launch-ready transport service. See [release gates](docs/RELEASE_GATES.md) before transporting real passengers.
+**Release status — staging candidate.** New production databases start with bookings paused. Online collection is off by default. Read the [operator runbook and launch checks](docs/RELEASE_GATES.md) before importing real data or carrying passengers.
 
-## Run locally (Windows, no Docker needed)
+## Try two accounts on Windows
 
-Install Python 3.12, open PowerShell in the repository folder, then:
+Use a fresh checkout with Python 3.12. From PowerShell in the repository folder, run
 
 ```powershell
 py -3.12 -m venv .venv
@@ -14,27 +14,23 @@ py -3.12 -m venv .venv
 $env:DJANGO_DEBUG = "1"
 .\.venv\Scripts\python.exe manage.py migrate
 .\.venv\Scripts\python.exe manage.py seed_demo
-.\.venv\Scripts\python.exe manage.py runserver
+.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
 
-Open http://127.0.0.1:8000/. The demo command prints randomly generated development-only passwords for a driver and passenger, creates fictional stops, and prepares a sample offer. Use two browser profiles or sign out between roles. Re-running the seed command never resets existing passwords.
+For Linux or macOS, create and activate a virtual environment with `python3.12 -m venv .venv` and `source .venv/bin/activate`. Set `export DJANGO_DEBUG=1`, then use `python` for the pip and management commands above.
 
-On Linux/macOS use `python3.12 -m venv .venv`, `source .venv/bin/activate`, `export DJANGO_DEBUG=1`, then the equivalent commands with `python`.
+Open [Carpool locally](http://127.0.0.1:8000/) in two browser profiles. The seed command prints unique passwords when the demo users are created. Repeating it leaves passwords intact. Use a private development database. Debug mode permits public signup, relaxes driver and road review, and uses in-memory mail when SMTP is unset.
 
-### Try the complete flow
+1. Sign in as `demo-passenger` and confirm the offer from Demo Market Square to Demo Library. The sample trip departs in about ten minutes.
+2. Open **Trip details & messages**, send a meeting note and try creating and revoking a sharing link.
+3. In the second profile, sign in as `demo-driver`. Choose **Manage trip**, read the message, start the trip, and mark each stop in order.
+4. Open **Account → View completed journeys and contributions** as the passenger. Try a separate request to test cancellation and an issue report.
 
-1. As the driver, publish a trip on the demo network and choose the departure and number of free seats.
-2. As a passenger, request a pickup and drop-off near that departure time.
-3. As the driver, open the trip and send a compatible offer.
-4. As the passenger, review the departure and INR contribution quote; confirm one offer.
-5. As driver, start within 15 minutes of departure, then mark each stop reached in order.
-6. Confirm that both dashboards show the completed trip; also test cancellation before starting.
+Local SQLite is for single-process development. Use PostgreSQL for concurrency checks and deployed bookings.
 
-The local SQLite configuration is for development only. It is **not** safe for multi-worker booking concurrency because SQLite does not provide the required row-level locking.
+## Local integration with Docker Compose
 
-### Local PostgreSQL + Redis integration
-
-Copy `.env.example` to `.env` and replace the development database password, then:
+Copy `.env.example` to `.env` and set a unique local database password. Run these commands in sequence on a new volume.
 
 ```sh
 docker compose build
@@ -43,76 +39,42 @@ docker compose run --rm web python manage.py seed_demo
 docker compose up
 ```
 
-This configuration listens only on localhost and uses a private development database network. It is not production hosting. Always use a fresh development database for demo data.
+Compose starts PostgreSQL, Redis, the web server on loopback and one background worker. Its debug settings and internal database connection are for development. For a separate deployment, follow the [production configuration](docs/RELEASE_GATES.md#configure-the-service).
 
-## Operator setup
+## Booking rules
 
-Create an administrator with `python manage.py createsuperuser`. In Django administration:
+- One request reserves one passenger seat on each segment between pickup and drop-off. A passenger getting off frees the seat for the next segment. Drivers can offer 1–8 seats.
+- The web forms support one to four weekly occurrences within 30 days. All dates must pass validation together. The configured service timezone defaults to `Asia/Kolkata`.
+- The router minimizes travel time over directed edges. Production considers only reviewed edges with measured metres and seconds. Detours preserve existing stops in order, add at most four stops and 20 minutes per insertion, and avoid repeated stops. A route has at most 100 stops and eight hours of measured travel.
+- The pickup estimate must fall within one hour of the requested time. Estimates use planned road times. Live traffic and turn-by-turn navigation are outside this system.
+- The quote uses passenger-leg kilometres times `CARPOOL_INR_PER_KM`, rounded to paise. The rate defaults to zero in production and ₹3 per km in development. Old unweighted development fixtures can use hop-based estimates. No driver payout is made.
+- Confirmation rechecks the quote, detour, capacity, passenger schedule, driver schedule and accepted pickup and arrival promises under database locks. Replaced offers receive a new ID. Starting closes pending offers. Drivers can start up to 15 minutes early.
+- The optional nearest-stop button computes distance on the device. Trip progress uses manual stop updates. Anyone holding a valid share link can see public meeting points, departure and reported progress for up to 12 hours. It stops working on revocation, cancellation or completion.
+- **Updates** provides booking notices. **Support** accepts issue reports from participants. Operators can review reports and change status. This queue cannot dispatch emergency services.
 
-- Create user accounts and assign the **Drivers** or **Passengers** group. Set a strong unique temporary password via a secure invitation process; do not send credentials over public chat.
-- Enter verified public meeting stops as **Nodes** and directed traversable links as **Edges**. An edge A → B does not imply B → A.
-- For each driver, manually check eligibility, vehicle, insurance and applicable rules outside the application. Record the decision and reviewed vehicle description/registration under Driver approvals. The application does not verify documents automatically and must not be treated as a certification service.
-- Use Service status to suspend new trips, requests and confirmations while allowing existing bookings to be managed.
-- Booking records and booking events are read-only in the admin so status changes cannot silently bypass the normal booking commands. Review the Trip reports queue and update reported issues to reviewing/resolved. The queue is not monitored automatically and is not emergency dispatch.
+## API for the same-origin web client
 
-The production pilot is invitation-only. Anonymous public signup is intentionally disabled outside development; no continuous location data is collected. The retired `/driver/update-location/` endpoint returns 410. Old RideOffer/LiveLocation tables are preserved for migration; review retention and historical personal data before launch.
+Sign in through the web application. Send the session cookie and the Django CSRF token in `X-CSRFToken` on writes. Use future ISO 8601 timestamps with an explicit UTC offset. Look up stop IDs using `GET /api/stops/?q=gate`. Paths in the table are relative to `/api/trips/`.
 
-## API
-
-Same-origin session authentication and CSRF protection are used for mutations. Drivers and passengers are authorized separately, and private records are owner-scoped. List endpoints paginate.
-
-| Endpoint | Method | Purpose |
+| Method | Path | Caller and purpose |
 |---|---|---|
-| `/api/stops/?q=gate` | GET | Search stop IDs and names |
-| `/api/trips/publish/` | POST | Driver publishes a trip |
-| `/api/trips/my-trips/` | GET | Driver's trips |
-| `/api/trips/{trip}/incoming-requests/` | GET | Compatible requests |
-| `/api/trips/{trip}/make-offer/{request}/` | POST | Create immutable quote |
-| `/api/trips/requests/submit/` | POST | Passenger request |
-| `/api/trips/requests/mine/` | GET | Passenger requests |
-| `/api/trips/requests/{request}/offers/` | GET | Passenger's offers |
-| `/api/trips/requests/{request}/confirm/{offer}/` | POST | Reserve one seat |
-| `/api/trips/requests/{request}/cancel/` | POST | Cancel request or pre-start reservation |
-| `/api/trips/{trip}/start/` | POST | Start trip |
-| `/api/trips/{trip}/update-node/` | POST | Advance one planned stop |
-| `/api/trips/{trip}/cancel/` | POST | Cancel unstarted trip |
-| `/health/` | GET | Database connectivity check |
+| POST | `publish/` | Driver sends `start_node`, `end_node`, `departure_time` and `max_passengers` |
+| GET | `my-trips/` | Driver lists their trips |
+| GET | `{trip}/summary/` | Driver sees trip and offers |
+| GET | `{trip}/incoming-requests/` | Driver sees up to 50 compatible requests |
+| POST | `{trip}/make-offer/{request}/` | Driver creates or refreshes a quote |
+| POST | `requests/submit/` | Passenger sends `pickup_node`, `destination_node` and `requested_departure` |
+| GET | `requests/mine/` | Passenger lists their requests |
+| GET | `requests/{request}/offers/` | Passenger reviews offers |
+| POST | `requests/{request}/confirm/{offer}/` | Passenger accepts an offer |
+| POST | `requests/{request}/cancel/` | Passenger cancels before start |
+| POST | `{trip}/start/` | Driver starts |
+| POST | `{trip}/update-node/` | Driver sends the next `node_id` |
+| POST | `{trip}/cancel/` | Driver cancels before start |
 
-Publish JSON: `{"start_node": 1, "end_node": 3, "departure_time": "2027-01-20T09:00:00+05:30", "max_passengers": 3}`. Replace IDs and departure with real, future values.
+## Verification
 
-Submit JSON: `{"pickup_node": 2, "destination_node": 4, "requested_departure": "2027-01-20T09:00:00+05:30"}`. Provide a fresh departure time in the next 30 days. Advancement JSON: `{"node_id": 2}` (must be the next planned node).
-
-### Matching and quote assumptions
-
-- The graph is directed and unweighted. BFS finds a shortest **hop count**, not actual road distance, traffic or ETA. Detours must preserve the order of existing stops, use a simple route, and add at most four hops. Only a limited candidate set is examined; the algorithm intentionally rejects ambiguous/repeating routes.
-- The passenger's preferred departure must be within ±60 minutes of the trip. Trips accept at most eight open passenger seats; one request reserves one seat for the whole journey. This is conservative; segment-based seat reuse is not implemented.
-- The current contribution quote is ₹2 base + ₹3 per passenger-leg hop, as a provisional, transparent pilot rule. It is not a distance-based or legally validated fare. No payment collection, commission, refunds, or tax calculation is implemented.
-- A confirmation locks trip and request rows, checks capacity and validates the quoted route. Superseded quotes are rejected, never silently repriced. Cancelled and completed bookings remain in the database for history.
-- Driver arrival/manual stop marking is not passenger presence verification; there is no live navigation, tracking or emergency dispatch.
-
-## Production deployment (not executed)
-
-Use a managed PostgreSQL database, Redis cache, HTTPS reverse proxy, a secret manager and a production WSGI service. The Dockerfile runs as a non-root account. The application fails closed when production configuration is missing.
-
-Set environment variables in hosting configuration (not the repository):
-
-- `DJANGO_DEBUG=0` (default)
-- `DJANGO_SECRET_KEY`: newly generated random secret, at least 50 characters. **Rotate the previously committed secret immediately**, invalidate old sessions/tokens, and review historical exposure. Do not reuse it.
-- `DJANGO_ALLOWED_HOSTS`: comma-separated explicit hostnames
-- `DJANGO_CSRF_TRUSTED_ORIGINS`: HTTPS origins, if required
-- `DJANGO_TIME_ZONE`: service timezone (default Asia/Kolkata)
-- `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`
-- `POSTGRES_SSLMODE=verify-full` with the database provider CA configured via libpq (recommended for production)
-- `REDIS_URL`: private/authenticated Redis endpoint (TLS where required)
-- `DJANGO_TRUST_PROXY_HTTPS=1` **only** behind a trusted HTTPS ingress that strips inbound forwarding headers
-
-Set HTTPS, restrict admin access, enforce gateway request-size and rate limits, log without credentials or location data, and configure monitoring, alerting, restore tests and incident response. The application has per-user API and per-IP login throttles; these are defense-in-depth, not DDoS controls. The admin login still needs ingress protection and MFA before external use.
-
-**Existing installation:** stop writes, take a verified backup, audit historical records, rehearse schema/data migration on a copy, and test the restore. The original repository had no core migration; if an existing installation already has a matching `core_servicestatus` table, compare its actual schema before run-specific `migrate --fake-initial`. Do not blindly fake migrations. The new uniqueness and route checks intentionally fail on conflicting legacy rows; resolve with the operator rather than deleting history. Existing unscheduled trips/requests are retained but are not bookable in the new flow. Move existing SQLite records to PostgreSQL through a separately rehearsed migration; a fresh PostgreSQL database alone does not transfer live users or bookings.
-
-Run once per release after backing up: `python manage.py migrate --noinput`. Then `python manage.py collectstatic --noinput` and start: `gunicorn core.wsgi:application --bind 0.0.0.0:8000 --workers 2 --threads 2`. Do not run Django's development server publicly. Keep all production secrets out of Git; never enable debug on the internet.
-
-## Checks
+Use a disposable database with `DJANGO_DEBUG=1` for local tests.
 
 ```sh
 python manage.py check
@@ -120,4 +82,6 @@ python manage.py makemigrations --check --dry-run
 python manage.py test -v 2
 ```
 
-Set the development environment first or point at an isolated PostgreSQL test instance with DEBUG enabled. GitHub Actions provisions PostgreSQL for the concurrency regression. With SQLite only, that test is intentionally skipped. The test suite checks graph direction and detours, account roles, booking ownership, stale offer IDs, last-seat prevention, cancellation, trip completion, CSRF, suspension, HTML workflow, notice privacy/idempotency and participant-scoped trip reporting.
+[GitHub Actions](https://github.com/VoidWalker403/Carpool_project/actions/workflows/ci.yml) runs the full PostgreSQL suite, including race tests skipped on SQLite. The workflow exercises two independent Chrome sessions, requests the dashboard 80 times at concurrency eight, restores a disposable PostgreSQL dump and checks five populated tables. It builds the production container, runs deployment checks, checks Redis across separate processes and probes Gunicorn. These small fixtures do not establish real-world capacity. Provider tests use simulated responses.
+
+See [deployment, incident handling, payment sandbox and rollback](docs/RELEASE_GATES.md).
