@@ -75,13 +75,14 @@ function navigation() {
     ? `<span class="pill">Demo mode</span>${btn('exit', 'Exit demo', 'alt small')}`
     : auth
       ? `<a class="text" href="/">My groups</a>${btn('logout', 'Sign out', 'alt small')}`
-      : `${btn('help', 'How it works', 'text')}${btn('link', icon('qr') + '<span>Join with link</span>', 'text')}${btn('login', 'Sign in' + icon('route'), 'ink small')}`;
+      : `${btn('tripGuide', 'Drive', 'text')}${btn('link', icon('qr') + '<span>Join with link</span>', 'text')}${btn('login', 'Sign in' + icon('route'), 'ink small')}`;
 }
 function welcome() {
   auth = false;
   document.documentElement.dataset.auth = 'no';
   navigation();
   const invited = validHash(location.hash) && location.hash.startsWith('#join=');
+  if (!invited) return landingPage();
   $('home').className = 'landing';
   $('story').hidden = invited;
   const steps = [
@@ -164,13 +165,45 @@ function practiceBoard() {
   const yesterday = sample(3, 'Airport', 'South Gate', 50, 2, 80, '', [4]);
   yesterday.status = 'completed';
   yesterday.departure -= 1440 * MIN;
+  yesterday.started = yesterday.departure;
+  yesterday.completed = yesterday.departure + 40 * MIN;
+  g.requests = [
+    {
+      id: id(),
+      from: 'Jaipur Junction',
+      to: 'Jaipur International Airport',
+      rider: people[1].id,
+      departure: t + 110 * MIN,
+      fare: 90,
+      service: 'Airport',
+      bags: 1,
+      stops: [],
+      status: 'waiting',
+      note: 'Meet at the main entrance.',
+    },
+  ];
   practice = { g, me, row };
   navigation();
   enter(publicView(row, g, me));
 }
 function practiceAction(action, fields) {
   const { g, me, row } = practice;
-  if (!['book', 'withdraw', 'publish', 'start', 'complete', 'cancel', 'message'].includes(action))
+  if (
+    ![
+      'book',
+      'withdraw',
+      'publish',
+      'start',
+      'complete',
+      'cancel',
+      'message',
+      'takeRequest',
+      'cancelRequest',
+      'requestRide',
+      'rate',
+      'atPickup',
+    ].includes(action)
+  )
     throw new Error('Exit the demo to start a real group.');
   RideRules.mutate(g, me, row, { ...fields, action }, Date.now());
   row.revision++;
@@ -233,6 +266,7 @@ async function login(mode, el) {
   try {
     if (mode === 'logout') {
       await identity('logout');
+      clearDraft();
       location.replace('/');
       return;
     }
@@ -246,7 +280,7 @@ async function login(mode, el) {
     // Keep the invite fragment on this device until the signed-in join.
     location.reload();
   } catch (e) {
-    const error = $('signin-error');
+    const error = dialog.open ? $('feedback') : $('signin-error');
     const message =
       e.name === 'NotAllowedError'
         ? 'Sign-in cancelled. If you’re new, choose Create a passkey.'
@@ -296,6 +330,7 @@ function newGroup(back = false) {
 }
 async function init() {
   home();
+  if (/^#track=[a-f0-9]{32}\.[a-f0-9]{64}$/.test(location.hash)) return track();
   if (location.hash === '#demo') return practiceBoard();
   if (!auth) {
     welcome();
@@ -353,6 +388,12 @@ function accept(data) {
     const r = state.rides.find((t) => t.id === sheet.dataset.ride);
     if (!r || !involved(r) || r.status !== 'open' || !r.valid || paused()) dialog.close();
     else if (sheet.dataset.snapshot !== JSON.stringify([r.ticket, r.checkins])) boarding(r);
+  }
+  const details = dialog.open && $('inside').querySelector('#tripSheet');
+  if (details) {
+    const r = state.rides.find((t) => t.id === details.dataset.ride);
+    if (!r || !involved(r)) dialog.close();
+    else if (r.status !== 'completed' || !$('rate') || r.stars) tripPanel(r);
   }
   const ticket = dialog.open && $('inside').querySelector('#receipt');
   if (ticket) {
@@ -461,6 +502,27 @@ function card(r) {
   if (mine && !practice) actions.push(btn('safety', icon('shield') + 'Trip safety', 'text', r.id));
   if (!mine && !practice && r.contacts.length)
     actions.push(btn('reportForm', 'Report a concern', 'text', r.id));
+  if (
+    driver &&
+    open &&
+    r.valid &&
+    !paused() &&
+    r.passengers.length &&
+    !r.pickupAt &&
+    now() < r.departure + 3600000 &&
+    (practice || r.sample || now() >= r.departure - 1800000)
+  )
+    actions.push(btn('pickupNow', 'At pickup', 'small alt', r.id));
+  if (mine && r.status !== 'cancelled')
+    actions.push(
+      btn(
+        'tripInfo',
+        r.status === 'completed' ? (r.booked && !r.stars ? 'Receipt & rating' : 'Receipt') : 'Trip details',
+        'text',
+        r.id,
+      ),
+    );
+  if (mine && r.status === 'cancelled') actions.push(btn('rebook', 'Request again', 'text', r.id));
   const role = driver ? 'You’re the driver' : done(r) ? 'Passenger' : 'Your seat is booked';
   const limited = done(r) || (open && (late || !r.available));
   return `<article class="card ${mine ? 'mine' : ''}">
@@ -470,8 +532,10 @@ function card(r) {
     <div class="driver">${avatar(
       person(r.driver),
       state.people.findIndex((m) => m.id === r.driver),
-    )}<span>${safe(person(r.driver))} · Driver</span>
+    )}<span>${safe(person(r.driver))} · Driver${r.score ? ' · ★ ' + r.score.average + ' (' + r.score.count + ')' : ''}</span>
     ${mine ? `<strong>${icon('check')}${role}</strong>` : ''}</div>
+    ${extrasText(r)}
+    ${mine && open && r.pickupAt ? `<p class="assurance">Driver at pickup · ${time(r.pickupAt)}</p>` : ''}
     ${carDetails(r)}
     ${r.arrived?.length ? `<p class="sub">Arrived · ${r.arrived.map((id) => safe(person(id))).join(', ')}</p>` : ''}
     ${r.note ? `<p class="note">${icon('pin')}${safe(r.note)}</p>` : ''}
@@ -481,6 +545,7 @@ function card(r) {
     </article>`;
 }
 function rideList() {
+  if (tab === 'requests') return requestCards();
   const term = query.trim().toLocaleLowerCase();
   const filtered = !!term || onlyOpen || dayFilter !== 'any';
   const rides = state.rides
@@ -488,7 +553,9 @@ function rideList() {
       if (tab === 'past' ? !done(r) : done(r) || (tab === 'mine' && !involved(r))) return false;
       if (dayFilter !== 'any' && dateLabel(r.departure) !== dayFilter) return false;
       if (onlyOpen && !canBook(r)) return false;
-      return [r.from, r.to, person(r.driver)].some((val) => val.toLocaleLowerCase().includes(term));
+      return [r.from, r.to, ...r.stops, r.service, person(r.driver)].some((val) =>
+        val.toLocaleLowerCase().includes(term),
+      );
     })
     .sort((a, b) => (tab === 'past' ? -1 : 1) * (a.departure - b.departure));
   const empty = filtered
@@ -513,7 +580,12 @@ function draw() {
   const g = state;
   const upcoming = g.rides.filter((r) => !done(r));
   const my = upcoming.filter(involved);
-  const count = { all: upcoming.length, mine: my.length, past: g.rides.length - upcoming.length };
+  const count = {
+    requests: g.requests.filter((q) => q.status === 'waiting' && q.departure > now()).length,
+    all: upcoming.length,
+    mine: my.length,
+    past: g.rides.length - upcoming.length,
+  };
   const focused = document.activeElement,
     focusId = focused?.id,
     focusPos = focused?.selectionStart;
@@ -527,19 +599,25 @@ function draw() {
         <div class="overline">${icon(practice ? 'play' : 'lock')}${practice ? 'Demo group' : 'Private group'}</div>
         <h1>${safe(g.title)}</h1>
         <p>${members(g.people.length)}<span class="expiry">${practice ? 'Sample itinerary' : 'Ends ' + stamp(g.expires)}</span></p>
-        <div class="actions">${btn('offer', icon('plus') + 'Offer ride', 'ink')}${g.owner ? btn('invite', icon('qr') + 'Invite friends', 'alt') : ''}</div>
+        <div class="actions">${btn('newRequest', 'Request seat', 'amber-btn')}${btn('offer', icon('plus') + 'Offer ride', 'ink')}${g.owner ? btn('invite', icon('qr') + 'Invite friends', 'alt') : ''}</div>
       </div>
     </div>
+    ${!practice && readDraft() ? `<div class="safety-strip"><b>Route ready in this tab</b>${btn('newRequest', 'Use planned route', 'small', 'draft')}${btn('removeDraft', 'Forget route', 'text')}</div>` : ''}
     ${practice ? '' : safetyStrip()}
     <div class="board-grid">
       <section class="rides" aria-label="Rides">
-        <div class="tabs">${Object.entries({ all: 'Group rides', mine: 'My rides', past: 'History' })
+        <div class="tabs">${Object.entries({
+          all: 'Rides',
+          requests: 'Requests',
+          mine: 'My rides',
+          past: 'History',
+        })
           .map(
             ([key, label]) =>
               `<button data-act="tab" data-key="${key}" aria-pressed="${tab === key}">${label}<span>${count[key]}</span></button>`,
           )
           .join('')}</div>
-        <div class="tools">
+        <div class="tools" ${tab === 'requests' ? 'hidden' : ''}>
           <div class="finder">${icon('search')}<input id="find" type="search" aria-label="Search by stop or driver" placeholder="Search stops or drivers" autocomplete="off" value="${safe(query)}"></div>
           <select id="when" aria-label="Departure day">${['any', 'Today', 'Tomorrow'].map((day) => `<option value="${day}" ${dayFilter === day ? 'selected' : ''}>${day === 'any' ? 'All days' : day}</option>`).join('')}</select>
           ${tab === 'all' ? `<button class="filter" data-act="available" aria-pressed="${onlyOpen}">${icon(onlyOpen ? 'check' : 'seat')} Bookable</button>` : ''}
@@ -551,6 +629,7 @@ function draw() {
         <div class="box">
           <div class="between"><h3>Overview</h3>${practice ? '<span class="pill dim">Demo</span>' : `<div class="row"><span class="live ${connection === 'Live' ? '' : 'off'}" id="live" role="status">${connection}</span>${btn('refresh', icon('refresh') + '<span class="sr">Refresh</span>', 'text')}</div>`}</div>
           <div class="metrics"><div><b>${my.length}</b>My trips</div><div><b>${bookable}</b>Bookable</div><div><b>${g.people.length}</b>Members</div></div>
+          ${btn('planner', icon('car') + 'Estimate cost', 'full alt', 'City')}
           ${practice ? `<p class="sub">Ready to invite friends? Create your own private group with a passkey.</p>${btn('exit', 'Back to home', 'alt full')}` : ''}
         </div>
         <div class="box"><h3>Members</h3><div class="roster">
@@ -597,6 +676,7 @@ function offer(back) {
     <div class="stops"><label>Pickup point<input name="from" list="places" required maxlength="48" placeholder="Campus Gate" value="${safe(prev?.to)}"></label>
       ${btn('swap', icon('swap') + '<span class="sr">Swap pickup and destination</span>', 'alt small')}
       <label>Destination<input name="to" list="places" required maxlength="48" placeholder="Central Station" value="${safe(prev?.from)}"></label></div>
+    ${extras(prev ? { ...prev, stops: [...prev.stops].reverse() } : {})}
     <label>Departure · local time<input name="departure" type="datetime-local" required min="${localInput(first)}" max="${localInput(last)}" value="${localInput(Math.min(last, Math.ceil(suggested / 300000) * 300000))}"></label>
     <div class="quick">${[30, 60, 120]
       .filter((m) => now() + m * 60000 < last)
@@ -746,20 +826,34 @@ async function refresh(manual = false) {
           (w) =>
             w.id === r.id &&
             (w.driver === snapshot.me || w.booked) &&
-            (w.status !== r.status || w.available !== r.available),
+            (w.status !== r.status || w.available !== r.available || w.pickupAt !== r.pickupAt),
         ),
       );
       if (changed.length && !manual && !dialog.open)
         notify('Ride updated · ' + changed[0].from + ' to ' + changed[0].to);
     }
+    if (
+      !data.same &&
+      !dialog.open &&
+      data.requests.some(
+        (q) =>
+          q.rider === data.me &&
+          q.status === 'matched' &&
+          snapshot.requests.some((p) => p.id === q.id && p.status === 'waiting'),
+      )
+    )
+      notify('A driver accepted your request. Check My rides.');
     accept(data);
     if (
       data.same &&
       (localInput(previous).slice(0, 10) !== localInput(now()).slice(0, 10) ||
+        state.requests.some((q) => previous < q.departure && q.departure <= now()) ||
         state.rides.some(
           (r) =>
             r.status === 'open' &&
-            [r.departure, r.departure + 3600000].some((t) => previous < t && t <= now()),
+            [r.departure - 1800000, r.departure, r.departure + 3600000].some(
+              (t) => previous < t && t <= now(),
+            ),
         ))
     )
       draw();
@@ -798,12 +892,24 @@ async function change(action, fields, button) {
       return;
     }
     if (action !== 'message') dialog.close();
+    if (action === 'requestRide') {
+      tab = 'requests';
+      if (!practice) clearDraft();
+      resetFilters();
+    }
+    if (action === 'takeRequest') {
+      tab = 'mine';
+      resetFilters();
+    }
     if (action === 'publish' || (action === 'book' && onlyOpen)) {
       tab = action === 'publish' ? 'all' : 'mine';
       resetFilters();
     }
     accept(data);
-    if (['checkin', 'resetCode'].includes(action)) {
+    if (['makeLink', 'revokeLink', 'rate'].includes(action)) {
+      const current = state.rides.find((x) => x.id === fields.ride);
+      if (current && involved(current)) tripPanel(current);
+    } else if (['checkin', 'resetCode'].includes(action)) {
       const ride = state.rides.find((r) => r.id === fields.ride);
       if (ride?.status === 'open' && involved(ride)) boarding(ride);
       if (data.incorrect)
@@ -826,6 +932,10 @@ async function change(action, fields, button) {
     } else
       notify(
         {
+          requestRide: 'Your request is visible to the group.',
+          takeRequest: 'Request accepted and seat reserved.',
+          cancelRequest: 'Request withdrawn.',
+          atPickup: 'Passengers can see you are at pickup.',
           applyDriver: 'Vehicle sent for review.',
           reviewDriver: 'Driver decision saved.',
           arrive: 'Arrival shared with your ride.',
@@ -859,6 +969,15 @@ document.addEventListener('submit', (event) => {
   const form = event.target;
   const fields = Object.fromEntries(new FormData(form));
   let action = form.id;
+  if (action === 'plan' || action === 'planDialog') {
+    const from = fields.from.trim().replace(/\s+/gu, ' '),
+      to = fields.to.trim().replace(/\s+/gu, ' ');
+    if (!from || !to || from.toLowerCase() === to.toLowerCase()) return notify('Enter two different stops.');
+    draft = { from, to, service: fields.service };
+    return quoteForm();
+  }
+  if (action === 'calculate') return calculate(fields, event.submitter || form.querySelector('button'));
+  if (action === 'rate') fields.stars = Number(fields.stars);
   if (action === 'use-link') {
     const dest = parseInvitation(fields.url);
     if (dest) location.assign(dest);
@@ -873,9 +992,10 @@ document.addEventListener('submit', (event) => {
     return safetySubmit(action, fields, event.submitter);
   if (action === 'create') fields.sample = fields.sample === 'on';
   if (action === 'join') fields.invite = location.hash.slice(6);
-  if (action === 'publish') {
+  if (action === 'publish' || action === 'requestRide') {
+    fields.bags = Number(fields.bags ?? 0);
     fields.publicStop = fields.publicStop === 'on';
-    fields.seats = Number(fields.seats);
+    if (action === 'publish') fields.seats = Number(fields.seats);
     fields.fare = Number(fields.fare);
     fields.departure = new Date(fields.departure).getTime();
   }
@@ -892,7 +1012,9 @@ document.addEventListener('click', async (event) => {
   if (['register', 'login', 'logout'].includes(act)) return login(act, el);
   if (act === 'skip') return (state ? board : $('home')).focus();
   if (act === 'link') return openLink();
+  if (journeyBtns.includes(act)) return journeyClick(act, key, el);
   if (act === 'demo' || act === 'reset') {
+    dialog.close();
     history.replaceState(null, '', '/#demo');
     $('toast').hidden = true;
     return practiceBoard();

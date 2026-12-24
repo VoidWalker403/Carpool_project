@@ -1,0 +1,697 @@
+/* RideMates travel planner */
+:root {
+  --ink: #101014;
+  --paper: #f5f5f7;
+  --blue: #292633;
+  --muted: #5c5b68;
+  --ice: #fff3d7;
+  --amber: #ffb000;
+}
+header,
+.planning .stage {
+  background: #0b0b0f;
+  color: white;
+}
+.top {
+  min-height: 78px;
+  border-bottom: 1px solid #ffffff22;
+}
+.brand,
+.brand span,
+nav .text,
+nav a.text {
+  color: white;
+}
+.brand span {
+  color: var(--amber);
+}
+nav .btn,
+nav .btn.ink {
+  background: white;
+  color: var(--ink);
+  border-radius: 40px;
+}
+nav .btn:not(.red):hover {
+  background: var(--amber);
+  color: var(--ink);
+}
+.btn,
+.btn.small,
+.btn.big,
+.filter {
+  border-radius: 11px;
+}
+.btn:not(.alt, .red-line, .red, .amber-btn):hover {
+  background: #413e4d;
+  box-shadow: none;
+}
+nav .btn.ink:not(.alt, .red-line):hover {
+  background: var(--amber);
+}
+.btn.amber-btn,
+.btn.amber-btn:not(.alt):hover {
+  color: #110e09;
+  background: #ffb000;
+  box-shadow: none;
+}
+.btn.amber-btn:not(.alt):hover {
+  background: #ffc349;
+}
+.btn.alt:hover,
+.filter:hover,
+.entry:hover {
+  background: #fff8ea;
+  border-color: #d6a53d;
+}
+.text {
+  min-height: 44px;
+}
+.wrap {
+  width: min(89%, 1320px);
+}
+#home.planning .stage {
+  display: block;
+}
+.planning .landscape {
+  display: none;
+}
+#home.planning #gate {
+  width: 100%;
+  max-width: none;
+  display: grid;
+  grid-template-columns: 43% 51%;
+  gap: 6%;
+  min-height: 0;
+  padding: clamp(38px, 4.4vw, 68px) 0;
+  align-items: center;
+  text-align: left;
+}
+.pitch {
+  min-width: 0;
+}
+.eyeline {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  color: #ffc449;
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 760;
+  letter-spacing: 0.13em;
+}
+.planning h1 {
+  color: white;
+  line-height: 0.99;
+  font-size: clamp(43px, 5.05vw, 76px);
+  letter-spacing: -0.063em;
+  margin: 20px 0 15px;
+}
+.planning h1 span {
+  color: #ffb000;
+}
+.pitch > p {
+  font-size: clamp(16px, 1.27vw, 19px);
+  color: #d6d4dc;
+  line-height: 1.46;
+}
+.pitch .warn {
+  color: #ffdfd7;
+}
+.sunset {
+  margin: 0;
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  border-radius: 24px;
+}
+.sunset img {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+.sunset figcaption {
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  border-radius: 50px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  padding: 9px 15px 9px 11px;
+  background: #100c15c9;
+  backdrop-filter: blur(12px);
+  font-weight: 600;
+}
+.sunset .icon {
+  width: 16px;
+  height: 16px;
+  color: #ffbd3d;
+}
+.route-search {
+  gap: 14px;
+  width: 100%;
+  margin-top: 24px;
+  max-width: 478px;
+}
+.plan-fields {
+  display: grid;
+  position: relative;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1px 55px 1px 42px;
+}
+.plan-fields label {
+  position: relative;
+  display: block;
+}
+.plan-fields input {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  height: 54px;
+  padding: 8px 4px;
+  color: var(--ink);
+}
+.plan-fields input::placeholder {
+  color: #64636c;
+}
+.plan-fields label + label {
+  border-top: 1px solid #dfdfe4;
+}
+.plan-fields label:before {
+  content: '';
+  position: absolute;
+  left: -23px;
+  width: 11px;
+  height: 11px;
+  top: calc(50% - 5px);
+  background: #ffb000;
+  border: 2px solid #19171d;
+  border-radius: 50%;
+  z-index: 1;
+}
+.plan-fields label + label:before {
+  border-radius: 2px;
+  background: #18171e;
+}
+.plan-fields label:first-child:after {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: calc(50% + 6px);
+  height: 43px;
+  border-left: 1px solid #494751;
+}
+.plan-fields .btn {
+  position: absolute;
+  right: 8px;
+  top: calc(50% - 22px);
+  width: 44px;
+  padding: 8px;
+  border-radius: 50%;
+  background: #f4f4f6;
+  border-color: transparent;
+}
+.plan-fields .btn .icon {
+  transform: rotate(90deg);
+}
+.plan-row {
+  display: grid;
+  grid-template-columns: 38% 1fr;
+  gap: 12px;
+}
+.plan-row select {
+  border: 0;
+  border-radius: 11px;
+  font-weight: 650;
+}
+.entry-actions {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-top: 12px;
+  color: #bdbcc5;
+}
+.entry-actions .text {
+  font-size: 15px;
+  color: white;
+}
+.entry-actions .text .icon {
+  height: 16px;
+  width: 16px;
+}
+#home.planning #story {
+  display: block;
+  padding: 44px 0 55px;
+  margin: auto;
+}
+#story h2 {
+  font-size: clamp(25px, 2.4vw, 38px);
+  letter-spacing: -0.055em;
+}
+.ways {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin: 24px 0 32px;
+}
+.ways button {
+  background: white;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 6px;
+  padding: 24px 20px;
+  position: relative;
+  border: 1px solid #e3e3e7;
+  border-radius: 16px;
+}
+.ways button:hover {
+  border-color: #e8ad39;
+  box-shadow: 0 5px 22px #6145110e;
+}
+.ways b {
+  font-size: 20px;
+  letter-spacing: -0.04em;
+}
+.ways button > span:not(.way-icon),
+.private-cta p {
+  color: var(--muted);
+  font-size: 15px;
+}
+.ways .way-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  background: #fff0ce;
+  border-radius: 14px;
+  margin-bottom: 9px;
+}
+.ways button:nth-child(2) .way-icon {
+  background: #e6eaff;
+}
+.ways button:nth-child(3) .way-icon {
+  background: #dcf2e7;
+}
+.ways button:nth-child(4) .way-icon {
+  background: #ffe2d4;
+}
+.way-icon .icon {
+  height: 25px;
+  width: 25px;
+}
+.ways button > .icon {
+  position: absolute;
+  top: 24px;
+  right: 16px;
+}
+.private-cta {
+  padding: 28px 32px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #ffe6ad;
+  border-radius: 18px;
+  gap: 22px;
+}
+.private-cta p {
+  max-width: 600px;
+  color: #4b3520;
+  margin-top: 8px;
+}
+.private-cta .btn {
+  flex-shrink: 0;
+}
+.landscape {
+  background: url('/jaipur.webp') center / cover;
+}
+.landscape:before {
+  display: none;
+}
+.account .landscape {
+  width: 49%;
+  mask-image: linear-gradient(to right, transparent, #000 29%);
+}
+#board .group {
+  background: #0b0b0f;
+  color: white;
+}
+#board .group:before {
+  background: url('/jaipur.webp') center 63% / cover;
+  inset: 0 0 0 39%;
+  mask-image: linear-gradient(to right, transparent, #000 47%);
+}
+#board .summary {
+  width: 70%;
+  padding: 29px 30px;
+}
+.summary .overline {
+  color: #ffc347;
+}
+.summary p {
+  color: #eeeef0 !important;
+}
+.summary .actions {
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.summary .btn.ink {
+  background: white;
+  color: var(--ink);
+}
+.summary .btn.ink:hover {
+  background: #ffdc90;
+}
+.summary .btn.alt {
+  color: white;
+  border-color: #ffffff66;
+  background: #111019ba;
+}
+.tabs button[aria-pressed='true'] {
+  border-color: #ec9d00;
+  color: #17141a;
+}
+.tabs button[aria-pressed='true'] span {
+  background: #ffedc9;
+  color: #33250a;
+}
+.tabs {
+  gap: 24px;
+}
+.card.mine {
+  border-color: #e8cb92;
+}
+#receipt {
+  background: #fff5e1;
+}
+.extra-stops summary,
+.quote-list summary {
+  font-weight: 650;
+  cursor: pointer;
+  padding: 10px 0;
+}
+.extra-stops label {
+  margin: 7px 0;
+}
+.journey-meta {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.trip + .journey-meta {
+  margin-top: -9px;
+}
+.summary-route,
+.quote-list details,
+.trip-track {
+  padding: 15px 17px;
+  background: #f5f5f7;
+  border-radius: 13px;
+  overflow-wrap: anywhere;
+}
+.summary-route {
+  margin-bottom: 10px;
+  background: #fff3d7;
+}
+.summary-route > * + * {
+  margin-top: 7px;
+}
+.map-out {
+  width: fit-content;
+  font-size: 14px;
+}
+.quote-list details {
+  padding: 5px 14px;
+}
+.quote-list details[open] {
+  border: 1px solid #ffb000;
+  background: #fffaf0;
+}
+.quote-list summary {
+  font-size: 16px;
+  min-height: 44px;
+}
+.quote-list summary strong {
+  float: right;
+}
+.ledger {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  padding: 10px 0;
+  border-top: 1px solid #0002;
+}
+.trip-track .between {
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 7px 0;
+  color: var(--muted);
+}
+.trip-track .recorded {
+  color: var(--ink);
+  font-weight: 600;
+}
+.trip-track .recorded span:first-child:before {
+  content: '●';
+  color: #178a50;
+  margin-right: 8px;
+}
+.tracking {
+  width: 100%;
+  background: white;
+}
+.request-card {
+  border-color: #e7cd97;
+}
+.request-card .btn {
+  justify-self: start;
+}
+@media (max-width: 1050px) {
+  .ways {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  #home.planning #gate {
+    grid-template-columns: 47% 49%;
+    gap: 4%;
+  }
+  #board .summary .actions {
+    flex-wrap: wrap;
+  }
+  #board .summary .btn {
+    padding: 11px 13px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 800px) {
+  #home.planning #gate {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    align-items: stretch;
+    padding: 32px 0;
+  }
+  .pitch {
+    width: 100%;
+    max-width: 560px;
+    margin: auto;
+  }
+  .planning h1 {
+    font-size: clamp(38px, 10.8vw, 60px);
+    margin: 13px 0 12px;
+  }
+  .route-search {
+    max-width: none;
+    margin-top: 19px;
+  }
+  .sunset {
+    height: auto;
+    aspect-ratio: 1.8;
+    max-width: 560px;
+    margin: auto;
+    border-radius: 17px;
+  }
+  .sunset figcaption {
+    left: 12px;
+    top: 12px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .sunset img {
+    object-position: center 72%;
+  }
+  .private-cta {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 23px;
+  }
+  #home.planning #story {
+    padding: 26px 0;
+  }
+  #board .summary {
+    width: 100%;
+    padding: 22px 17px;
+  }
+  #board .group:before {
+    mask-image: linear-gradient(to right, transparent, #000 60%);
+    opacity: 0.72;
+  }
+  #board .summary .actions {
+    width: 100%;
+  }
+  .tabs {
+    gap: 12px;
+    justify-content: space-between;
+  }
+  .tabs button {
+    gap: 4px;
+    font-size: 14px;
+  }
+  nav [data-act='tripGuide'] {
+    display: none;
+  }
+  .top {
+    min-height: 68px;
+  }
+  .plan-row .btn {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 540px) {
+  .ways {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 14px 0 18px;
+  }
+  .ways button {
+    padding: 16px 12px;
+  }
+  .ways b {
+    font-size: 17px;
+  }
+  .ways button > span:not(.way-icon) {
+    font-size: 14px;
+  }
+  .ways button > .icon {
+    top: 16px;
+    right: 10px;
+    width: 17px;
+  }
+  #board .summary .actions .btn {
+    font-size: 13px;
+    padding-inline: 10px;
+    flex: 1 0 auto;
+  }
+  #board .summary .actions .btn .icon {
+    display: none;
+  }
+  .tabs button {
+    font-size: 13px;
+  }
+  .tabs button span {
+    display: none;
+  }
+  .tabs button[data-key='requests'] span {
+    display: inline;
+  }
+  .top nav .text[data-act='link'] {
+    color: white;
+  }
+  .wrap {
+    width: 90%;
+  }
+  .plan-fields input {
+    height: 50px;
+  }
+  .entry-actions {
+    gap: 10px;
+    margin-top: 9px;
+  }
+  .entry-actions .text {
+    font-size: 14px;
+  }
+  .plan-fields label:first-child:after {
+    height: 39px;
+  }
+  .plan-row select {
+    padding-inline: 9px;
+  }
+  .btn.amber-btn {
+    font-size: 15px;
+  }
+  .planning #story .between .text {
+    font-size: 14px;
+  }
+}
+@media (max-width: 365px) {
+  .plan-row .icon {
+    display: none;
+  }
+  .entry-actions .text {
+    font-size: 13px;
+  }
+  .tabs {
+    gap: 7px;
+  }
+  .tabs button {
+    font-size: 12px;
+  }
+  .tabs button[data-key='requests'] span {
+    padding-inline: 5px;
+  }
+  .ways {
+    grid-template-columns: 1fr;
+  }
+  .eyeline {
+    font-size: 11px;
+  }
+}
+@media print {
+  body:has(#tripSheet) > :not(dialog),
+  dialog .no-print,
+  dialog .close,
+  dialog #feedback {
+    display: none !important;
+  }
+  body:has(#tripSheet),
+  dialog[open],
+  #inside {
+    display: block !important;
+    position: static;
+    width: 100%;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    box-shadow: none;
+  }
+  dialog::backdrop {
+    background: white;
+  }
+  .trip-track .recorded {
+    color: black;
+  }
+}
+
+#board {
+  padding-top: 18px;
+}
+.top nav .text[data-act='link'] {
+  background: transparent;
+  border-color: #ffffff55;
+  color: #fff;
+}
+.plan-fields .btn .icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+#board .summary h1 {
+  text-shadow: 0 1px 10px #000b;
+}
