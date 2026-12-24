@@ -993,5 +993,6 @@ test('private API requires origin even with a session, framing and GPS permissio
   const map = await app.fetch(new Request('https://rides.test/street-map'), { DB });
   assert.match(map.headers.get('permissions-policy'), /geolocation=\(\)/);
   assert.match(map.headers.get('content-security-policy'), /sandbox allow-scripts/);
-  assert.doesNotMatch(map.headers.get('content-security-policy'), /allow-same-origin/);
+  assert.doesNotMatch(map.headers.get('content-security-policy'), /allow-same-origin|https:/);
+  assert.doesNotMatch(await map.text(), /<script[^>]* src=/i);
 });

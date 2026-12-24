@@ -119,6 +119,8 @@ let broadcaster = null,
   viewer = null;
 function stopView() {
   if (viewer) {
+    clearMap(viewer);
+    if ($('livePoint')) $('livePoint').replaceChildren();
     clearTimeout(viewer.next);
     clearTimeout(viewer.expiry);
     viewer = null;
@@ -279,11 +281,11 @@ async function readLocation(v) {
     <p>${p.lat.toFixed(4)}, ${p.lon.toFixed(4)} · ±${p.accuracy} m</p>
     <p>${(data.metres / 1000).toFixed(2)} km measured${remaining === null ? '' : ' · ' + (remaining / 1000).toFixed(1) + ' km straight to destination'}</p>
     <small>Last seen ${time(p.at)}. ${v.route ? 'The blue dot shows the latest fix on the route diagram.' : 'Open a street map to see the position.'}</small>
-    <div class="actions">${!$('street') ? btn('streetMap', 'Street map', 'small alt') : ''}<a class="text" href="${safe(pointURL)}" target="_blank" rel="noreferrer noopener">Google Maps ↗</a></div></div>`;
+    <div class="actions">${!$('street') ? btn('streetMap', 'Street map', 'small alt') : ''}<a class="text" href="${safe(pointURL)}" target="_blank" rel="noreferrer noopener">Google Maps</a></div></div>`;
       if ($('street')) updateFrame();
       else
         $('mapBox').innerHTML =
-          '<small>Street map loads MapLibre and OpenFreeMap tiles for this area. Opening Google Maps sends it the point.</small>';
+          '<small>The optional street map requests tiles from OpenStreetMap, which sees your IP address and the area shown. Google Maps receives the point if you open it.</small>';
       v.expiry = setTimeout(
         () => {
           if (viewer === v && $('livePoint')) {
@@ -309,14 +311,74 @@ function updateFrame() {
   const p = viewer?.point;
   if (p) $('street')?.contentWindow?.postMessage({ lat: p.lat, lon: p.lon }, '*');
 }
+function displayMap(container, label, send) {
+  const frame = document.createElement('iframe');
+  frame.id = 'street';
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.referrerPolicy = 'no-referrer';
+  frame.title = label;
+  frame.src = '/street-map';
+  frame.addEventListener(
+    'load',
+    (e) => {
+      // The isolated renderer cannot use the network or read the page. Only
+      // visible tile coordinates can be requested over this temporary channel.
+      if (!frame.isConnected) return;
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = async ({ data }) => {
+        if (!frame.isConnected || !data) return;
+        const { z, x, y, id } = data;
+        if (
+          ![z, x, y, id].every(Number.isSafeInteger) ||
+          z < 2 ||
+          z > 18 ||
+          x < 0 ||
+          y < 0 ||
+          x >= 2 ** z ||
+          y >= 2 ** z
+        )
+          return;
+        let blob;
+        try {
+          const res = await fetch(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, {
+            referrerPolicy: 'origin',
+            credentials: 'omit',
+            redirect: 'error',
+            signal: AbortSignal.timeout(9000),
+          });
+          if (res.ok && res.headers.get('content-type')?.split(';')[0] === 'image/png') {
+            const bytes = await res.blob();
+            if (bytes.size > 0 && bytes.size < 2000000) blob = bytes;
+          }
+        } catch {}
+        if (frame.isConnected) port1.postMessage({ id, blob });
+      };
+      frame.contentWindow.postMessage({ init: true }, '*', [port2]);
+      send(e);
+      const detach = new MutationObserver(() => {
+        if (!frame.isConnected) {
+          port1.close();
+          detach.disconnect();
+        }
+      });
+      detach.observe(dialog, { childList: true, subtree: true });
+    },
+    { once: true },
+  );
+  const credit = document.createElement('small');
+  credit.innerHTML =
+    '<a rel="noreferrer noopener" target="_blank" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · Drag to pan, use + and − to zoom.';
+  container.replaceChildren(frame, credit);
+}
 function streetMap() {
   if (!viewer?.point || !$('mapBox')) return;
-  $('mapBox').innerHTML =
-    '<iframe id="street" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Live street map" src="/street-map"></iframe>';
-  $('street').addEventListener('load', updateFrame);
+  displayMap($('mapBox'), 'Live street map', updateFrame);
 }
 dialog.addEventListener('close', () => {
-  if (!dialog.open) stopView();
+  if (!dialog.open) {
+    stopView();
+    $('street')?.remove();
+  }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -510,18 +572,16 @@ function exportMine(csv) {
     const mine = {
       nickname: person(state.me),
       paymentsInPaise: entries,
-      trips: state.rides
-        .filter(involved)
-        .map((r) => ({
-          role: r.booked ? 'passenger' : 'driver',
-          from: r.from,
-          to: r.to,
-          stops: r.stops,
-          departure: r.departure,
-          status: r.status,
-          contribution: r.fare,
-          rating: r.stars,
-        })),
+      trips: state.rides.filter(involved).map((r) => ({
+        role: r.booked ? 'passenger' : 'driver',
+        from: r.from,
+        to: r.to,
+        stops: r.stops,
+        departure: r.departure,
+        status: r.status,
+        contribution: r.fare,
+        rating: r.stars,
+      })),
       requests: state.requests
         .filter((x) => x.rider === state.me)
         .map(({ from, to, departure, status }) => ({ from, to, departure, status })),
@@ -552,9 +612,10 @@ function travelClick(act, key, el) {
   const r = state?.rides.find((x) => x.id === key);
   if (act === 'viewRouteMap' && draft?.quote?.route) {
     const points = draft.quote.route.map((i) => [RideRules.hubs[i][2], RideRules.hubs[i][1]]);
-    $('routeMap').innerHTML =
-      '<iframe id="street" title="Landmark overview" src="/street-map" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><small>Lines connect landmarks. Use directions for roads.</small>';
-    $('street').addEventListener('load', (e) => e.target.contentWindow?.postMessage({ points }, '*'));
+    displayMap($('routeMap'), 'Landmark overview', (e) =>
+      e.target.contentWindow?.postMessage({ points }, '*'),
+    );
+    $('routeMap').append('Lines connect landmarks. Use directions for roads.');
     return;
   }
   if (act === 'estimateShare') return autoShare(el.closest('form'), el);
