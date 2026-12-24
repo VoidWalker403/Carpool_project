@@ -1,103 +1,282 @@
-import {auth as authenticate,session,bodyText} from './auth.js';
+import { report, safetyAPI, clearToRide } from './incidents.js';
+import { auth as authenticate, session, bodyText } from './auth.js';
 // Carpool Together. A short-lived, bounded test group is one D1 row.
 // Each mutation revalidates membership and availability on a versioned snapshot.
-import {WEEK, MIN, id, key, Problem, insist, clean, publicView, createTrip, mutate} from './rides.js';
-import {client, layout, styles, art, mark} from './assets.js';
-const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-async function actor(req,db){
-  const account=await session(req,db);
-  insist(account,'Sign in with your passkey to continue.',401);
-  const input="site:"+account;
-  const hashed=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(input));
-  return Array.from(new Uint8Array(hashed),b=>b.toString(16).padStart(2,"0")).join("");
+import { WEEK, MIN, id, key, Problem, insist, clean, publicView, createTrip, mutate } from './rides.js';
+import { client, layout, styles, art, mark } from './assets.js';
+const reply = (body, status = 200) =>
+  Response.json(body, {
+    status,
+    headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
+async function actor(req, db) {
+  const account = await session(req, db);
+  insist(account, 'Sign in with your passkey to continue.', 401);
+  const input = 'site:' + account;
+  const hashed = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(hashed), (b) => b.toString(16).padStart(2, '0')).join('');
 }
-async function api(req,db){
-  insist(req.method==='POST','Use POST.',405);
-  const origin=req.headers.get("Origin");
-  insist(!origin||origin===new URL(req.url).origin,'Open RideMates in its own tab.',403);
-  insist(req.headers.get('content-type')?.startsWith('application/json')&&req.headers.get('x-carpool')==='1','Unsupported request.',415);
-  insist(Number(req.headers.get('content-length')||0)<=4096,'Request too large.',413);
-  const raw=await bodyText(req,4096);insist(raw!==null,'Request too large.',413);
-  let q;try{q=JSON.parse(raw)}catch{throw new Problem('Invalid request.')}
-  insist(q&&typeof q.action==='string','Choose an action.');
-  const who=await actor(req,db);
-  const now=Date.now();
-  if(q.action==='groups'){
-    const found=await db.prepare(`SELECT id,expires_at AS expires, json_extract(payload,'$.title') AS title,
+async function api(req, db) {
+  insist(req.method === 'POST', 'Use POST.', 405);
+  const origin = req.headers.get('Origin');
+  insist(!origin || origin === new URL(req.url).origin, 'Open RideMates in its own tab.', 403);
+  insist(
+    req.headers.get('content-type')?.startsWith('application/json') && req.headers.get('x-carpool') === '1',
+    'Unsupported request.',
+    415,
+  );
+  insist(Number(req.headers.get('content-length') || 0) <= 4096, 'Request too large.', 413);
+  const raw = await bodyText(req, 4096);
+  insist(raw !== null, 'Request too large.', 413);
+  let q;
+  try {
+    q = JSON.parse(raw);
+  } catch {
+    throw new Problem('Invalid request.');
+  }
+  insist(q && typeof q.action === 'string', 'Choose an action.');
+  const who = await actor(req, db);
+  const now = Date.now();
+  if (['myReports', 'operations', 'setPolicy', 'handleCase', 'liftRestriction'].includes(q.action))
+    return reply(await safetyAPI(db, who, q, now));
+  if (q.action === 'groups') {
+    const found = await db
+      .prepare(
+        `SELECT id,expires_at AS expires, json_extract(payload,'$.title') AS title,
       json_array_length(payload,'$.people') AS total FROM ride_groups
       WHERE expires_at>? AND EXISTS (SELECT 1 FROM json_each(payload,'$.people') u WHERE json_extract(u.value,'$.who')=?)
-      ORDER BY expires_at DESC`).bind(now,who).all();
-    return reply({groups:found.results});
+      ORDER BY expires_at DESC`,
+      )
+      .bind(now, who)
+      .all();
+    return reply({ groups: found.results });
   }
-  if(q.action==='create'){
-    const title=clean(q.title,'a group name',38),name=clean(q.name,'a nickname',24);
-    const me={id:id(),name,who};
-    const g={title,owner:me.id,people:[me],rides:[]};
-    const row={id:id(),invite:id(),expires_at:now+WEEK,revision:1};
-    if(q.sample===true)createTrip(g,me,{from:'Campus Gate',to:'Central Station',seats:3,fare:0,departure:Math.ceil((now+60*MIN)/(5*MIN))*5*MIN,note:'Sample ride · Meet at the main gate.'},now,row.expires_at);
-    await db.prepare('DELETE FROM ride_groups WHERE id IN (SELECT id FROM ride_groups WHERE expires_at <= ? LIMIT 30)').bind(now).run();
-    const result=await db.prepare(`INSERT INTO ride_groups(id,invite,expires_at,payload) SELECT ?,?,?,? WHERE
-      (SELECT count(*) FROM ride_groups) < 500 AND
-      (SELECT count(*) FROM ride_groups WHERE expires_at>? AND json_extract(payload,'$.people[0].who')=?) < 8`).bind(row.id,row.invite,row.expires_at,JSON.stringify(g),now,who).run();
-    insist(result.meta.changes,'Test groups are at capacity. Try again later.',429);
-    return reply(publicView(row,g,me),201);
+  if (q.action === 'create') {
+    const title = clean(q.title, 'a group name', 38),
+      name = clean(q.name, 'a nickname', 24);
+    const me = { id: id(), name, who };
+    const g = { title, owner: me.id, people: [me], rides: [] };
+    const row = { id: id(), invite: id(), expires_at: now + WEEK, revision: 1 };
+    if (q.sample === true)
+      createTrip(
+        g,
+        me,
+        {
+          from: 'Campus Gate',
+          to: 'Central Station',
+          seats: 3,
+          fare: 0,
+          departure: Math.ceil((now + 60 * MIN) / (5 * MIN)) * 5 * MIN,
+          note: 'Sample ride · Meet at the main gate.',
+        },
+        now,
+        row.expires_at,
+      ).sample = true;
+    const policy = await db
+      .prepare('SELECT halted,strict_mode FROM safety_policy WHERE singleton=1')
+      .bind()
+      .first();
+    row.halted = policy?.halted ?? 1;
+    row.strict_mode = policy?.strict_mode ?? 1;
+    insist(
+      !row.strict_mode || !q.sample,
+      'Staff checks required. Uncheck the sample to create a group.',
+      409,
+    );
+    insist(!row.halted || !q.sample, 'Sample rides are paused. Uncheck the sample to create a group.', 409);
+    await db
+      .prepare(
+        'DELETE FROM ride_groups WHERE id IN (SELECT id FROM ride_groups WHERE expires_at <= ? LIMIT 30)',
+      )
+      .bind(now)
+      .run();
+    const allowed = clearToRide([who], now);
+    const result = await db
+      .prepare(
+        `INSERT INTO ride_groups(id,invite,expires_at,payload) SELECT ?,?,?,? WHERE
+      (SELECT count(*) FROM ride_groups) < 500 AND (?=0 OR (EXISTS(SELECT 1 FROM safety_policy WHERE singleton=1 AND halted=0 AND strict_mode=0) AND ${allowed.condition})) AND
+      (SELECT count(*) FROM ride_groups WHERE expires_at>? AND json_extract(payload,'$.people[0].who')=?) < 8`,
+      )
+      .bind(
+        row.id,
+        row.invite,
+        row.expires_at,
+        JSON.stringify(g),
+        +(q.sample === true),
+        ...allowed.values,
+        now,
+        who,
+      )
+      .run();
+    insist(
+      result.meta.changes,
+      'Group capacity or safety restriction. Try without a sample ride or retry later.',
+      429,
+    );
+    return reply(publicView(row, g, me), 201);
   }
-  const byInvite=q.action==='join'||q.action==='peek';
-  const value=byInvite?q.invite:q.room;
-  insist(key(value),'Check the full invitation link.',404);
-  for(let attempt=0;attempt<8;attempt++){
-    const row=await db.prepare('SELECT id,invite,expires_at,revision,payload FROM ride_groups WHERE '+(byInvite?'invite':'id')+' = ? AND expires_at > ?').bind(value,Date.now()).first();
-    insist(row,'This invite or group has expired, closed or been replaced.',404);
-    const g=JSON.parse(row.payload);
-    let me=g.people.find(p=>p.who===who);
-    if(q.action==='peek')return reply({title:g.title,member:!!me});
-    if(q.action==='join'){
-      if(me)return reply(publicView(row,g,me));
-      insist(g.people.length<30,'This group has reached 30 members.',409);
-      const name=clean(q.name,'a nickname',24);
-      insist(!g.people.some(p=>p.name.toLowerCase()===name.toLowerCase()),'That nickname is in use. Choose a different one.',409);
-      me={id:id(),name,who};g.people.push(me);
-    }else{
-      insist(me,'Use the invite link on this phone to join.',403);
-      if(q.action==='sync')return reply(q.rev===row.revision?{same:true,now:Date.now()}:publicView(row,g,me));
-      if(q.action==='close'){
-        insist(g.owner===me.id,'Only the host can close the group.',403);
-        const done=await db.prepare('DELETE FROM ride_groups WHERE id=? AND revision=?').bind(row.id,row.revision).run();
-        if(done.meta.changes)return reply({closed:true});
+  const byInvite = q.action === 'join' || q.action === 'peek';
+  const value = byInvite ? q.invite : q.room;
+  insist(key(value), 'Check the full invitation link.', 404);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const row = await db
+      .prepare(
+        'SELECT id,invite,expires_at,revision,payload,COALESCE((SELECT halted FROM safety_policy WHERE singleton=1),1) AS halted,COALESCE((SELECT strict_mode FROM safety_policy WHERE singleton=1),1) AS strict_mode FROM ride_groups WHERE ' +
+          (byInvite ? 'invite' : 'id') +
+          ' = ? AND expires_at > ?',
+      )
+      .bind(value, Date.now())
+      .first();
+    insist(row, 'This invite or group has expired, closed or been replaced.', 404);
+    const g = JSON.parse(row.payload);
+    let result;
+    let me = g.people.find((p) => p.who === who);
+    if (q.action === 'peek') return reply({ title: g.title, member: !!me });
+    if (q.action === 'join') {
+      if (me) return reply(publicView(row, g, me));
+      insist(g.people.length < 30, 'This group has reached 30 members.', 409);
+      const name = clean(q.name, 'a nickname', 24);
+      insist(
+        !g.people.some((p) => p.name.toLowerCase() === name.toLowerCase()),
+        'That nickname is in use. Choose a different one.',
+        409,
+      );
+      me = { id: id(), name, who };
+      g.people.push(me);
+    } else {
+      insist(me, 'Use the invite link on this phone to join.', 403);
+      if (q.action === 'report') return reply(await report(db, row, g, me, q, Date.now()), 201);
+      if (q.action === 'sync')
+        return reply(
+          q.rev === row.revision &&
+            q.sitePaused === !!row.halted &&
+            !!q.strict === !!row.strict_mode &&
+            !g.people.some((p) => p.driver?.until > q.asOf && p.driver.until <= Date.now())
+            ? { same: true, now: Date.now() }
+            : publicView(row, g, me),
+        );
+      if (q.action === 'close') {
+        insist(g.owner === me.id, 'Only the host can close the group.', 403);
+        insist(
+          !g.rides.some((r) => r.status === 'running' || (r.status === 'open' && r.passengers.length)),
+          'Finish active rides and cancel outstanding reservations first.',
+          409,
+        );
+        const done = await db
+          .prepare('DELETE FROM ride_groups WHERE id=? AND revision=?')
+          .bind(row.id, row.revision)
+          .run();
+        if (done.meta.changes) return reply({ closed: true });
         continue;
       }
-      mutate(g,me,row,q,Date.now());
+      result = mutate(g, me, row, q, Date.now());
     }
-    const data=JSON.stringify(g);
-    insist(new TextEncoder().encode(data).length<950000,'This test group is full. Create another group.',409);
-    const change=await db.prepare('UPDATE ride_groups SET payload=?,invite=?,revision=revision+1 WHERE id=? AND revision=? AND expires_at>?').bind(data,row.invite,row.id,row.revision,Date.now()).run();
-    if(change.meta.changes===1){
+    const data = JSON.stringify(g);
+    insist(
+      new TextEncoder().encode(data).length < 950000,
+      'This test group is full. Create another group.',
+      409,
+    );
+    // Recheck the site switch in the write itself, including after concurrent retries.
+    const booking = ['publish', 'book', 'start', 'checkin'].includes(q.action);
+    let guard = booking ? ' AND (SELECT halted FROM safety_policy WHERE singleton=1)=0' : '';
+    const extra = [];
+    if (booking || q.action === 'applyDriver' || (q.action === 'reviewDriver' && q.decision === 'approved')) {
+      const r = ['book', 'start', 'checkin'].includes(q.action) && g.rides.find((t) => t.id === q.ride);
+      const ids = r ? [r.driver, ...r.passengers] : [me.id, q.member];
+      // Staff-only mode can be configured only by the site owner. Bind the
+      // current reviewer's active staff grant into every protected write.
+      guard += ' AND (SELECT strict_mode FROM safety_policy WHERE singleton=1)=?';
+      extra.push(row.strict_mode);
+      if (row.strict_mode) {
+        const driverId = q.action === 'reviewDriver' ? q.member : r ? r.driver : me.id;
+        const d = g.people.find((p) => p.id === driverId)?.driver;
+        const reviewer = g.people.find((p) => p.id === d?.reviewer);
+        insist(
+          reviewer && d && (q.action === 'applyDriver' || d.staff),
+          'Invite a site operator to review this driver.',
+          403,
+        );
+        ids.push(reviewer.id);
+        guard += ' AND EXISTS (SELECT 1 FROM safety_staff WHERE actor=?)';
+        extra.push(reviewer.who);
+      }
+      const actors = g.people.filter((p) => ids.includes(p.id)).map((p) => p.who);
+      const allowed = clearToRide(actors, Date.now());
+      guard += ' AND ' + allowed.condition;
+      extra.push(...allowed.values);
+    }
+    const change = await db
+      .prepare(
+        'UPDATE ride_groups SET payload=?,invite=?,revision=revision+1 WHERE id=? AND revision=? AND expires_at>?' +
+          guard,
+      )
+      .bind(data, row.invite, row.id, row.revision, Date.now(), ...extra)
+      .run();
+    if (!change.meta.changes && guard) {
+      const current = await db.prepare('SELECT revision FROM ride_groups WHERE id=?').bind(row.id).first();
+      insist(
+        current?.revision !== row.revision,
+        'A safety restriction prevents this action. Check the reviewer’s eligibility or contact the operator.',
+        409,
+      );
+    }
+    if (change.meta.changes === 1) {
       row.revision++;
-      if(q.action==='leave')return reply({closed:true});
-      return reply(publicView(row,g,me));
+      if (result?.incorrect)
+        return reply({ ...publicView(row, g, me), incorrect: true, remaining: result.remaining });
+      if (q.action === 'leave') return reply({ closed: true });
+      return reply(publicView(row, g, me));
     }
   }
-  throw new Problem('Rides changed quickly. Refresh and try again.',409);
+  throw new Problem('Rides changed quickly. Refresh and try again.', 409);
 }
 export default {
- async fetch(request,env){
-  const path=new URL(request.url).pathname;
-  if(path==='/api'||path==='/auth'){
-    try{return await (path==='/auth'?authenticate(request,env.DB):api(request,env.DB))}catch(e){
-      if(e instanceof Problem)return reply({error:e.message},e.status);
-      console.error('Carpool data operation failed:',e.name,String(e.message).slice(0,120));
-      return reply({error:'Could not reach the rides database. Please retry.'},503);
+  async fetch(request, env) {
+    const path = new URL(request.url).pathname;
+    if (path === '/api' || path === '/auth') {
+      try {
+        return await (path === '/auth' ? authenticate(request, env.DB) : api(request, env.DB));
+      } catch (e) {
+        if (e instanceof Problem) return reply({ error: e.message }, e.status);
+        console.error('Carpool data operation failed', e.name);
+        return reply({ error: 'Could not reach the rides database. Please retry.' }, 503);
+      }
     }
-  }
-  const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Permissions-Policy':'geolocation=(), microphone=(), camera=()'};
-  if(path==='/mark.svg')return new Response(mark,{headers:{...headers,'Content-Type':'image/svg+xml'}});
-  if(path==='/drive.svg')return new Response(art,{headers:{...headers,'Content-Type':'image/svg+xml'}});
-  if(path==='/passkeys.js')return new Response(PASSKEY_BROWSER_SCRIPT,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
-  if(path==='/font-license.txt')return new Response(fontLicense,{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
-  if(path==='/ui.js')return new Response(uiSource,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
-  if(path==='/')return new Response(page.replace('ACCOUNT_STATE',await session(request,env.DB)?'yes':'no'),{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"}});
-  return new Response('Not found',{status:404,headers});
- }
+    const headers = {
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+    };
+    if (path === '/mark.svg')
+      return new Response(mark, { headers: { ...headers, 'Content-Type': 'image/svg+xml' } });
+    if (path === '/drive.svg')
+      return new Response(art, { headers: { ...headers, 'Content-Type': 'image/svg+xml' } });
+    if (path === '/passkeys.js')
+      return new Response(PASSKEY_BROWSER_SCRIPT, {
+        headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' },
+      });
+    if (path === '/font-license.txt')
+      return new Response(fontLicense, {
+        headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    if (path === '/ui.js')
+      return new Response(uiSource, {
+        headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' },
+      });
+    if (path === '/')
+      return new Response(page.replace('ACCOUNT_STATE', (await session(request, env.DB)) ? 'yes' : 'no'), {
+        headers: {
+          ...headers,
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy':
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+        },
+      });
+    return new Response('Not found', { status: 404, headers });
+  },
 };
 
 // Vendored client-side encoder and licenses are included in /ui.js.

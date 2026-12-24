@@ -257,3 +257,28 @@ test('direct demo route opens an isolated practice group without membership', as
   assert.equal(fresh.run('state.rides[0].booked'), false);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM ride_groups').bind().first()).n, 0);
 });
+
+test('driver check, private boarding and sharing keep invites and codes out of public text', async () => {
+  const DB = database(),
+    host = await phone(DB, 'driver');
+  await host.run("change('create',{title:'Group',name:'Rae',sample:true})");
+  const { link } = invitation(host);
+  const guest = await phone(DB, 'friend', link);
+  await guest.run("change('join',{invite:location.hash.slice(6),name:'Alex'})");
+  await host.run('refresh()');
+  host.run('offer()');
+  assert.match(host.element('inside').innerHTML, /Submit vehicle/);
+  await guest.run("change('book',{ride:state.rides[0].id})");
+  const code = guest.run('state.rides[0].ticket.code');
+  assert.ok(guest.element('inside').innerHTML.includes(code));
+  const share = guest.run('tripText(state.rides[0])');
+  assert.match(share, /Campus Gate/);
+  assert.ok(!share.includes(link) && !share.includes('#join') && !share.includes(code + '\n'));
+  await host.run('refresh()');
+  host.run('boarding(state.rides[0])');
+  assert.match(host.element('inside').innerHTML, /Boarding code/);
+  assert.equal(host.run('state.rides[0].ticket'), undefined);
+  guest.run('safetyPanel(state.rides[0])');
+  assert.match(guest.element('inside').innerHTML, /tel:112/);
+  assert.match(guest.element('inside').innerHTML, /Report a concern/);
+});

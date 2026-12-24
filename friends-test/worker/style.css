@@ -1652,3 +1652,165 @@ body:has(dialog[open]) {
     max-width: 72%;
   }
 }
+
+/* Group controls stay beside the ride board, with private boarding in dialogs. */
+.safety-strip,
+.emergency,
+.assurance {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px;
+  border-radius: 16px;
+  background: white;
+  border: 1px solid var(--line);
+}
+.safety-strip,
+.emergency {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.safety-strip {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.safety-strip small,
+.assurance span {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+.safety-strip .row > .icon {
+  color: var(--blue);
+  width: 26px;
+  height: 26px;
+}
+.safety-strip .row:last-child {
+  gap: 20px;
+}
+.safety-strip .text {
+  font-size: 14px;
+  width: auto;
+  white-space: nowrap;
+}
+.assurance {
+  background: #edf9f4;
+  color: var(--green);
+  font-size: 14px;
+  border: none;
+  padding: 10px 12px;
+  margin-block: 5px;
+}
+.assurance.sample {
+  background: var(--ice);
+  color: #2e519f;
+}
+.assurance.hold,
+.safety-strip.on-hold {
+  background: #fff3de;
+  color: #844600;
+}
+.emergency {
+  background: #fff1f1;
+  color: #84212d;
+  border: none;
+  margin-top: 0;
+  font-size: 14px;
+}
+.emergency a {
+  text-decoration: none;
+}
+.safety {
+  margin-top: 12px;
+  min-width: 0;
+}
+.review {
+  padding: 15px;
+  border-radius: 17px;
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 12px;
+}
+.review form,
+.review .actions {
+  margin-top: 5px;
+}
+.review.highlight {
+  background: #f2f6ff;
+  border-color: #d5e1fc;
+}
+.digits {
+  font-size: 32px;
+  line-height: 1.1;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+  color: var(--blue);
+}
+.pin-entry {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.pin-entry .btn {
+  min-height: 48px;
+}
+.safety summary {
+  cursor: pointer;
+  color: var(--blue);
+  padding: 10px 0;
+  font-weight: 650;
+}
+.safety pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  padding: 12px;
+  font: inherit;
+  font-size: 14px;
+}
+.safety code {
+  display: block;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.safety details p {
+  margin-top: 8px;
+}
+textarea {
+  font: inherit;
+  font-weight: 450;
+  font-size: 16px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #c7d1de;
+  resize: vertical;
+  width: 100%;
+}
+@media (max-width: 650px) {
+  .safety-strip {
+    gap: 9px;
+    padding: 12px 14px;
+  }
+  .safety-strip .row:last-child {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .safety-strip .row .text {
+    padding-right: 5px;
+  }
+  .safety-strip .row:first-child {
+    align-items: flex-start;
+  }
+  .safety-strip .row:first-child .icon {
+    margin-top: 3px;
+  }
+  .emergency {
+    padding: 12px;
+  }
+  .assurance span {
+    font-size: 13px;
+  }
+}

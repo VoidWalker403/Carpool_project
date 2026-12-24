@@ -10,7 +10,7 @@ const rules = buildSync({
   target: 'es2022',
   write: false,
 }).outputFiles[0].text;
-export const client = "'use strict';\n" + rules + '\n' + read('client.js');
+export const client = "'use strict';\n" + rules + '\n' + read('client.js') + '\n' + read('safety-ui.js');
 export const layout = read('index.html');
 export const styles = read('style.css');
 export const art = read('drive.svg');
