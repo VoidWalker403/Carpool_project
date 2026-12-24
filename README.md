@@ -4,6 +4,10 @@ Carpool is a Django web application for an invitation-only group sharing schedul
 
 **Release status — staging candidate.** New production databases start with bookings paused. Online collection is off by default. Read the [operator runbook and launch checks](docs/RELEASE_GATES.md) before importing real data or carrying passengers.
 
+## Test with friends on different phones
+
+[Carpool Together](friends-test/README.md) is a separate small-group test with a public welcome page, ChatGPT sign-in, private invitations and a shared seat inventory. Use fictional rides. Its data and login are separate from this Django application.
+
 ## Try two accounts on Windows
 
 Use a fresh checkout with Python 3.12. From PowerShell in the repository folder, run
