@@ -1,22 +1,10 @@
 // Public planning, private requests and participant tools.
-const landmarks = [
-  'Jaipur Junction',
-  'Jaipur International Airport',
-  'Hawa Mahal',
-  'Amber Fort',
-  'City Palace, Jaipur',
-  'Jantar Mantar, Jaipur',
-  'Nahargarh Fort',
-  'Sindhi Camp',
-  'World Trade Park, Jaipur',
-  'BITS Pilani Main Gate',
-  'Pilani Bus Stand',
-];
+const landmarks = RideRules.hubs.map((h) => h[0]);
 const modes = ['City', 'Airport', 'Intercity'];
 const selection = (items, current) =>
   items.map((x) => `<option ${x === current ? 'selected' : ''}>${safe(x)}</option>`).join('');
 const placesList = (source) =>
-  `<datalist id="${source}">${[...new Set([...landmarks, ...(state?.rides ?? []).flatMap((r) => [r.from, r.to])])].map((x) => `<option value="${safe(x)}"></option>`).join('')}</datalist>`;
+  `<datalist id="${source}">${[...new Set([...landmarks, ...places(), ...(state?.rides ?? []).flatMap((r) => [r.from, r.to])])].map((x) => `<option value="${safe(x)}"></option>`).join('')}</datalist>`;
 const airport = landmarks[1];
 const rupees = (p) => '₹' + (p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const journeyBtns = [
@@ -75,6 +63,7 @@ function landingPage() {
  <h1>One ride.<br><span>Better together.</span></h1>
  <p>Plan your route, split the cost and ride with friends.</p>
  <form id="plan" class="route-search">${planFields()}
+ <p class="auto-hint" id="autoHint" aria-live="polite" hidden></p>
  <div class="plan-row"><label><span class="sr">Trip type</span><select name="service">${selection(modes, 'City')}</select></label><button class="btn amber-btn">Estimate cost ${icon('route')}</button></div></form>
  <div class="entry-actions">${btn('register', 'Create a passkey', 'text')}<span>·</span>${btn('demo', icon('play') + 'Try the demo', 'text')}</div>
  <p id="signin-error" class="warn" role="alert" hidden></p></div>
@@ -93,6 +82,7 @@ function landingPage() {
        `<button data-act="${a}" data-key="${k}"><span class="way-icon">${icon(i)}</span><b>${t}</b><span>${h}</span>${icon('more')}</button>`,
    )
    .join('')}</div>
+ <div class="explore"><div><h2>Explore Jaipur</h2><p>Plan a ride to the forts, markets or the old city.</p></div><div class="actions">${btn('discover', 'Find a destination', 'ink')}${btn('viewPlaces', 'Saved places', 'alt')}${btn('tripHelp', 'Travel help · हिन्दी', 'text')}</div></div>
  <div class="private-cta"><div><h2>Keep your group private</h2><p>Invite friends by QR code. Check the vehicle and confirm each passenger with a private boarding code.</p></div>${btn('link', icon('qr') + 'Join with link', 'ink')}</div>`;
 }
 Object.assign(paths, { plane: 'm3 15 7-4V5q0-4 2-4t2 4v6l7 4v2l-7-2v4l2 2v1l-4-1-4 1v-1l2-2v-4l-7 2z' });
@@ -105,10 +95,17 @@ function planModal(d = {}) {
   );
 }
 function quoteForm() {
+  const points = RideRules.waypoints(draft),
+    auto = RideRules.routeModel(points);
+  if (auto && !draft.quote) {
+    draft.km = auto.metres / 1000;
+    draft.minutes = auto.minutes;
+  }
+
   modal(
     'Estimate the cost',
     `<div class="summary-route">${route(draft)}${directionLink(draft, 'Check route in Google Maps')}</div>
- <p class="sub">Enter road distance and travel time for the full route. Only the numbers and trip type go to the calculator.</p>
+ ${auto ? `${routeDrawing(auto.points)}<p class="sub">Estimated from the built-in stop network · ${auto.metres / 1000} km · ${auto.minutes} min. This diagram is for planning. Edit distance or time below to use your own route.</p>` : '<p class="sub">Outside the stop network. Check the route and enter road distance and time. Or try two places from the suggestions.</p>'}
  <form id="calculate"><div class="cols">
  <label>Distance · km<input name="km" required type="number" min="0.1" max="2000" step="0.1" placeholder="12" value="${safe(draft.km)}" inputmode="decimal"></label>
  <label>Time · min<input name="minutes" required type="number" min="1" max="2880" placeholder="30" inputmode="numeric" value="${safe(draft.minutes)}"></label></div>
@@ -129,13 +126,23 @@ async function calculate(f, button) {
   button.disabled = true;
   try {
     const p = draft;
-    const result = practice ? RideRules.estimate(inputs, now()) : await api('estimate', inputs);
+    const points = RideRules.waypoints(p),
+      auto = RideRules.routeModel(points);
+    const useRoute = auto && inputs.metres === auto.metres && inputs.minutes === auto.minutes;
+    const result = useRoute
+      ? practice
+        ? RideRules.automatic({ ...inputs, points }, now())
+        : await api('autoQuote', { points, split: inputs.split, service: inputs.service })
+      : practice
+        ? RideRules.estimate(inputs, now())
+        : await api('estimate', inputs);
     if (!dialog.open || draft !== p || !$('calculate')) return;
     Object.assign(p, inputs, { km: inputs.metres / 1000, quote: result });
     modal(
       'Compare trip costs',
       `<div class="stack quote-list">
    <div class="summary-route">${route(p)}<p>${p.service} · ${p.km} km · ${p.minutes} min · ${p.split} sharing</p></div>
+   ${result.route ? '<small>Automatic estimate · built-in routes</small>' : ''}
    ${result.options
      .map(
        (
@@ -154,6 +161,7 @@ async function calculate(f, button) {
      </details>`,
      )
      .join('')}
+   ${result.route ? `<div id="routeMap">${btn('viewRouteMap', 'Preview stops on street map', 'full alt')}<small>Loads OpenFreeMap and MapLibre for these landmarks.</small></div>` : ''}
    <p class="sub">Planning estimate until ${time(result.expires)}. Sample rates, rounded to rupees. ${p.service === 'Intercity' ? 'One-day minimum of 250 km. ' : ''}No payment or seat is reserved. Agree on a contribution with your group.</p>
    ${btn('planNext', state ? 'Request a seat' : 'Use route in my group', 'ink full')}
    ${btn('editQuote', 'Change estimate', 'text')}</div>`,
@@ -167,15 +175,16 @@ async function calculate(f, button) {
 function extras(d = {}) {
   return `<div class="cols"><label>Trip type<select name="service">${selection(modes, d.service ?? 'City')}</select></label>
  <label class="bag-input" ${d.service === 'Airport' ? '' : 'hidden'}>Bags<select name="bags">${selection([0, 1, 2, 3, 4, 5, 6], d.bags ?? 0)}</select></label></div>
- <details class="extra-stops" ${d.stops?.length ? 'open' : ''}><summary>Up to two extra stops</summary><label>First stop<input name="via1" maxlength="48" value="${safe(d.stops?.[0])}"></label><label>Second stop<input name="via2" maxlength="48" value="${safe(d.stops?.[1])}"></label></details>`;
+ <label class="flight-input" ${d.service === 'Airport' ? '' : 'hidden'}>Flight number (optional)<input maxlength="10" name="flight" placeholder="AI 123" value="${safe(d.flight)}"><small>Your group can see this number. Use the note for your pickup zone.</small></label>
+ <details class="extra-stops"  ${d.stops?.length ? 'open' : ''}><summary>Up to two extra stops</summary><label>First stop<input list="viaStops" name="via1" maxlength="48" value="${safe(d.stops?.[0])}"></label><label>Second stop<input list="viaStops" name="via2" maxlength="48" value="${safe(d.stops?.[1])}"></label></details>${placesList('viaStops')}`;
 }
 function extrasText(r) {
-  return `<div class="journey-meta">${safe(r.service)}${r.service === 'Airport' ? ' · ' + r.bags + ' bag' + (r.bags === 1 ? '' : 's') : ''}${r.stops?.length ? ' · via ' + r.stops.map(safe).join(' → ') : ''}</div>`;
+  return `<div class="journey-meta">${safe(r.service)}${r.flight ? ' · ' + safe(r.flight) : ''}${r.pricing === 'auto' ? ' · ' + safe(r.option) + ' · ' + r.metres / 1000 + ' km · ' + r.minutes + ' min' : ''}${r.service === 'Airport' ? ' · ' + r.bags + ' bag' + (r.bags === 1 ? '' : 's') : ''}${r.stops?.length ? ' · via ' + r.stops.map(safe).join(' → ') : ''}</div>`;
 }
 function requestForm(d = {}) {
   if (paused()) return notify('Ride requests are paused.');
   const first = Math.ceil((now() + 60000) / 60000) * 60000,
-    last = state.expires - 7200000;
+    last = Math.min(state.expires - 7200000, now() + 90 * 86400000);
   if (first > last) return notify('This group expires too soon for another request.');
   const when = Math.min(last, Math.ceil((first + 3600000) / 300000) * 300000);
   modal(
@@ -183,12 +192,19 @@ function requestForm(d = {}) {
     `<p class="sub">Your group will see this request. A driver who accepts it reserves one seat for you.</p>
  <form id="requestRide">${hidden('request', RideRules.id())}${planFields(d, 'requestPlaces')}${extras(d)}
  <label>Departure · local time<input name="departure" required type="datetime-local" min="${localInput(first)}" max="${localInput(last)}" value="${localInput(when)}"></label>
+ ${shareFields()}
  <label>Proposed contribution · ₹<input name="fare" type="number" min="0" max="9999" required inputmode="numeric" value="${safe(d.fare ?? 0)}"></label>
  <label>Pickup note (optional)<input name="note" maxlength="120" placeholder="Public entrance or airport pickup zone"></label>
  ${checkField('publicStop', 'I chose safe public stops and agree to this seat if a driver accepts.')}
- <p class="sub">No payment is collected. If a driver cancels before departure, the request reopens. Withdraw it if your plans change.</p>
+ <p class="sub">Settle directly after the trip. If a driver cancels before departure, the request reopens. Withdraw it if your plans change.</p>
  <button class="btn full">Post request</button></form>`,
   );
+  const form = $('requestRide');
+  if (d.useAuto && form?.elements) {
+    form.elements.party.value = String(d.split ?? 2);
+    if (d.split > 4) form.elements.classChoice.value = 'XL';
+    autoShare(form, form.querySelector('[data-act=estimateShare]'));
+  }
 }
 function requestCards() {
   const list = state.requests
@@ -244,7 +260,8 @@ function tripPanel(r) {
  ${timeline(r)}
  <div class="between"><span>Contribution per seat</span><b>${rupees(100 * r.fare)}</b></div>
  ${driving ? `<div class="between"><span>${r.passengers.length} reserved · estimated total</span><b>${rupees(100 * r.fare * r.passengers.length)}</b></div>` : ''}
- <p class="sub">Trip ${r.id.slice(0, 10)} · No payment collected. This record is for your group only.</p>
+ ${finished ? paymentSummary(r) : ''}
+ <p class="sub">Trip ${r.id.slice(0, 10)} · Group record only. No bank verification.</p>
  <div class="no-print">${directionLink(r, 'Open route in Google Maps')}</div>
  ${
    finished
@@ -278,13 +295,20 @@ async function track() {
 function showGuide() {
   modal(
     'Drive with your group',
-    `<div class="stack"><p>Join with a private invite or start a group. Use Driver checks to submit your vehicle and name a second person to check it in person.</p><p>After approval you can offer seats or accept a rider’s request. Check every boarding code while parked.</p><p class="sub">This is a friends pilot with no payouts or commercial dispatch.</p>${btn('demo', 'Explore the demo', 'ink')}</div>`,
+    `<div class="stack"><p>Join with a private invite or start a group. Use Driver checks to submit your vehicle and name a second person to check it in person.</p><p>After approval you can offer seats or accept a rider’s request. Check every boarding code while parked.</p><p class="sub">This is a friends pilot. Members settle directly after a trip.</p>${btn('demo', 'Explore the demo', 'ink')}</div>`,
   );
 }
 function openPlan() {
-  if (state) return requestForm(draft);
+  if (state) return requestForm({ ...draft, useAuto: !!draft.quote?.route });
   if (!draft) return planModal();
-  const d = { from: draft.from, to: draft.to, service: draft.service, expires: Date.now() + 15 * 60000 };
+  const d = {
+    from: draft.from,
+    to: draft.to,
+    service: draft.service,
+    split: draft.split,
+    useAuto: !!draft.quote?.route,
+    expires: Date.now() + 15 * 60000,
+  };
   try {
     sessionStorage.setItem('ride-plan', JSON.stringify(d));
   } catch {
@@ -304,6 +328,7 @@ async function journeyClick(act, key, el) {
   if (act === 'planSwap') {
     const { from, to } = el.closest('form').elements;
     [from.value, to.value] = [to.value, from.value];
+    showHint(el.closest('form'));
     return;
   }
   if (act === 'example') {
@@ -361,6 +386,8 @@ document.addEventListener('change', (event) => {
   if (t.name !== 'service') return;
   const form = t.closest('form');
   const bags = form?.querySelector('.bag-input');
+  const flight = form?.querySelector('.flight-input');
+  if (flight) flight.hidden = t.value !== 'Airport';
   if (bags) bags.hidden = t.value !== 'Airport';
   if (
     t.value === 'Airport' &&
@@ -369,6 +396,7 @@ document.addEventListener('change', (event) => {
     !form.elements.from.value.toLowerCase().includes('airport')
   )
     form.elements.to.value = airport;
+  showHint(form);
 });
 document.addEventListener('visibilitychange', () => {
   if (/^#track=/.test(location.hash)) {

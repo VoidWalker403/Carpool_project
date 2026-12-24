@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Live position</title>
+    <style>
+      body,
+      html,
+      #map {
+        margin: 0;
+        height: 100%;
+        font: 14px system-ui;
+        background: #f6f5f0;
+      }
+      #state {
+        position: absolute;
+        top: 6px;
+        left: 6px;
+        z-index: 2;
+        background: white;
+        color: #111;
+        padding: 5px;
+        border-radius: 6px;
+      }
+    </style>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.css" />
+  </head>
+  <body>
+    <div id="map"></div>
+    <span id="state">Loading streets…</span>
+    <script>
+      const note = document.querySelector('#state');
+      let current, map, marker, stops;
+      function draw() {
+        if (!current || !window.maplibregl) return;
+        try {
+          if (!map) {
+            map = new maplibregl.Map({
+              container: 'map',
+              style: 'https://tiles.openfreemap.org/styles/liberty',
+              center: current,
+              zoom: 15,
+              attributionControl: { compact: false },
+            });
+            map.on('load', () => {
+              note.hidden = true;
+              if (stops) {
+                map.addSource('legs', {
+                  type: 'geojson',
+                  data: {
+                    type: 'Feature',
+                    properties: {},
+                    geometry: { type: 'LineString', coordinates: stops },
+                  },
+                });
+                map.addLayer({
+                  id: 'route',
+                  type: 'line',
+                  source: 'legs',
+                  paint: { 'line-color': '#142b4e', 'line-width': 4, 'line-dasharray': [2, 1] },
+                });
+                const bounds = new maplibregl.LngLatBounds(stops[0], stops[0]);
+                for (const pos of stops) bounds.extend(pos);
+                map.fitBounds(bounds, { padding: 42, duration: 0 });
+                new maplibregl.Marker({ color: '#cc5800' }).setLngLat(stops.at(-1)).addTo(map);
+              }
+            });
+            marker = new maplibregl.Marker({ color: '#2266E3' }).setLngLat(current).addTo(map);
+          } else {
+            marker.setLngLat(current);
+            map.setCenter(current);
+          }
+        } catch {
+          note.textContent = 'Map unavailable. Use the coordinates above.';
+        }
+      }
+      addEventListener('message', (event) => {
+        if (event.source !== parent || !event.data) return;
+        const { lat, lon, points } = event.data;
+        if (
+          Array.isArray(points) &&
+          points.length >= 2 &&
+          points.length <= 100 &&
+          points.every((x) => Array.isArray(x) && x.length === 2 && x.every(Number.isFinite))
+        ) {
+          stops = points;
+          current = points[0];
+          draw();
+          return;
+        }
+        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+          current = [lon, lat];
+          draw();
+        }
+      });
+      setTimeout(() => {
+        if (!note.hidden) note.textContent = 'No street map. Use the coordinates above.';
+      }, 8500);
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js" onload="draw()"></script>
+  </body>
+</html>

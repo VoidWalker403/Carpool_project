@@ -43,6 +43,19 @@ try {
     if (path === '/passkeys.js') assert.match(text, /SimpleWebAuthnBrowser/);
   }
   const origin = 'https://carpool.example.test';
+  const root = await mf.dispatchFetch(origin + '/');
+  assert.match(root.headers.get('permissions-policy'), /geolocation=\(self\)/);
+  assert.equal((await (await mf.dispatchFetch(origin + '/ready')).json()).ready, true);
+  const map = await mf.dispatchFetch(origin + '/street-map');
+  assert.match(map.headers.get('content-security-policy'), /sandbox allow-scripts/);
+  const stopped = await mf.dispatchFetch(origin + '/sandbox-webhook', { method: 'POST', body: '{}' });
+  assert.equal(stopped.status, 404);
+  const route = await mf.dispatchFetch(origin + '/api', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json', 'x-carpool': '1' },
+    body: JSON.stringify({ action: 'autoQuote', points: [0, 1], service: 'Airport', split: 2 }),
+  });
+  assert.ok((await route.json()).options[0].share > 0);
   const photo = await mf.dispatchFetch(origin + '/jaipur.webp');
   assert.equal(photo.headers.get('content-type'), 'image/webp');
   const image = Buffer.from(await photo.arrayBuffer());
