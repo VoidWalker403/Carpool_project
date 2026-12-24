@@ -1,3 +1,7 @@
+import { limitRequest, clearExpired } from './privacy.js';
+import { onBoard } from './handoffs.js';
+import { enabled, sandboxLink, sandboxWebhook } from './razorpay-test.js';
+import { liveView, automatic } from './travel.js';
 import { report, safetyAPI, clearToRide } from './incidents.js';
 import { auth as authenticate, session, bodyText } from './auth.js';
 // Carpool Together. A short-lived, bounded test group is one D1 row.
@@ -16,7 +20,7 @@ import {
   estimate,
   sharedTrip,
 } from './rides.js';
-import { client, layout, styles, art, mark, sunset } from './assets.js';
+import { street, client, layout, styles, art, mark, sunset } from './assets.js';
 const reply = (body, status = 200) =>
   Response.json(body, {
     status,
@@ -29,7 +33,7 @@ async function actor(req, db) {
   const hashed = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
   return Array.from(new Uint8Array(hashed), (b) => b.toString(16).padStart(2, '0')).join('');
 }
-async function api(req, db) {
+async function api(req, db, env) {
   insist(req.method === 'POST', 'Use POST.', 405);
   const origin = req.headers.get('Origin');
   insist(!origin || origin === new URL(req.url).origin, 'Open RideMates in its own tab.', 403);
@@ -48,7 +52,12 @@ async function api(req, db) {
     throw new Problem('Invalid request.');
   }
   insist(q && typeof q.action === 'string', 'Choose an action.');
+  if (q.action === 'autoQuote') {
+    const issued = Date.now();
+    return reply({ ...automatic(q, issued), issued });
+  }
   if (q.action === 'estimate') return reply(estimate(q, Date.now()));
+  insist(origin === new URL(req.url).origin, 'Use this app directly.', 403);
   if (q.action === 'track') {
     insist(
       key(q.room) && typeof q.token === 'string' && /^[a-f0-9]{64}$/.test(q.token),
@@ -83,7 +92,12 @@ async function api(req, db) {
       name = clean(q.name, 'a nickname', 24);
     const me = { id: id(), name, who };
     const g = { title, owner: me.id, people: [me], rides: [] };
-    const row = { id: id(), invite: id(), expires_at: now + WEEK, revision: 1 };
+    const row = {
+      id: id(),
+      invite: id(),
+      expires_at: now + (q.extended === true ? 91 * 86400000 : WEEK),
+      revision: 1,
+    };
     if (q.sample === true)
       createTrip(
         g,
@@ -172,6 +186,14 @@ async function api(req, db) {
       g.people.push(me);
     } else {
       insist(me, 'Use the invite link on this phone to join.', 403);
+      if (q.action === 'gpsRead')
+        return reply(
+          liveView(
+            g.rides.find((t) => t.id === q.ride),
+            me,
+            Date.now(),
+          ),
+        );
       if (q.action === 'report') return reply(await report(db, row, g, me, q, Date.now()), 201);
       if (q.action === 'sync')
         return reply(
@@ -189,6 +211,7 @@ async function api(req, db) {
           'Finish active rides and cancel outstanding reservations first.',
           409,
         );
+        insist(!onBoard(g), 'Complete all parcel handoffs first.', 409);
         const done = await db
           .prepare('DELETE FROM ride_groups WHERE id=? AND revision=?')
           .bind(row.id, row.revision)
@@ -196,7 +219,15 @@ async function api(req, db) {
         if (done.meta.changes) return reply({ closed: true });
         continue;
       }
-      result = mutate(g, me, row, q, Date.now());
+      if (q.action === 'sandboxLink') {
+        result = await sandboxLink(
+          env,
+          g.rides.find((t) => t.id === q.ride),
+          me,
+          q,
+          Date.now(),
+        );
+      } else result = mutate(g, me, row, q, Date.now());
     }
     const data = JSON.stringify(g);
     insist(
@@ -213,14 +244,17 @@ async function api(req, db) {
       'takeRequest',
       'requestRide',
       'atPickup',
+      'parcelSend',
+      'parcelAccept',
     ].includes(q.action);
     let guard = booking ? ' AND (SELECT halted FROM safety_policy WHERE singleton=1)=0' : '';
     const extra = [];
     if (booking || q.action === 'applyDriver' || (q.action === 'reviewDriver' && q.decision === 'approved')) {
       const r =
-        ['book', 'start', 'checkin', 'takeRequest', 'atPickup'].includes(q.action) &&
-        g.rides.find((t) => t.id === (result?.matched ?? q.ride));
-      const ids = r ? [r.driver, ...r.passengers] : [me.id, q.member];
+        ['book', 'start', 'checkin', 'takeRequest', 'atPickup', 'parcelSend', 'parcelAccept'].includes(
+          q.action,
+        ) && g.rides.find((t) => t.id === (result?.matched ?? q.ride));
+      const ids = r ? [me.id, r.driver, ...r.passengers] : [me.id, q.member];
       // Staff-only mode can be configured only by the site owner. Bind the
       // current reviewer's active staff grant into every protected write.
       guard += ' AND (SELECT strict_mode FROM safety_policy WHERE singleton=1)=?';
@@ -250,6 +284,8 @@ async function api(req, db) {
       )
       .bind(data, row.invite, row.id, row.revision, Date.now(), ...extra)
       .run();
+    if (!change.meta.changes && q.action === 'sandboxLink')
+      insist(false, 'Group changed. Check your test checkout.', 409);
     if (!change.meta.changes && guard) {
       const current = await db.prepare('SELECT revision FROM ride_groups WHERE id=?').bind(row.id).first();
       insist(
@@ -260,6 +296,9 @@ async function api(req, db) {
     }
     if (change.meta.changes === 1) {
       row.revision++;
+      if (q.action === 'gpsPoint' || q.action === 'gpsStart' || q.action === 'gpsStop')
+        return reply({ ok: true, now: Date.now() });
+      if (result?.wrongParcel) return reply({ ...publicView(row, g, me), wrongParcel: true });
       if (result?.incorrect)
         return reply({ ...publicView(row, g, me), incorrect: true, remaining: result.remaining });
       if (q.action === 'leave') return reply({ closed: true });
@@ -269,11 +308,28 @@ async function api(req, db) {
   throw new Problem('Rides changed quickly. Refresh and try again.', 409);
 }
 export default {
+  async scheduled(_event, env) {
+    for (let i = 0; i < 4; i++) if (!(await clearExpired(env.DB, Date.now()))) break;
+  },
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (path === '/api' || path === '/auth') {
+    const limited = await limitRequest(request, env, path);
+    if (limited) return limited;
+    if (path === '/health') return reply({ service: 'RideMates', version: 5, ok: true });
+    if (path === '/ready') {
       try {
-        return await (path === '/auth' ? authenticate(request, env.DB) : api(request, env.DB));
+        const active = await env.DB.prepare('SELECT 1 AS ready FROM safety_policy WHERE singleton=1')
+          .bind()
+          .first();
+        return reply({ ready: !!active }, active ? 200 : 503);
+      } catch {
+        return reply({ ready: false }, 503);
+      }
+    }
+    if (path === '/api' || path === '/auth' || path === '/sandbox-webhook') {
+      try {
+        if (path === '/sandbox-webhook') return reply(await sandboxWebhook(request, env));
+        return await (path === '/auth' ? authenticate(request, env.DB) : api(request, env.DB, env));
       } catch (e) {
         if (e instanceof Problem) return reply({ error: e.message }, e.status);
         console.error('Carpool data operation failed', e.name);
@@ -284,9 +340,21 @@ export default {
       'Cache-Control': 'no-store',
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
+      'Strict-Transport-Security': 'max-age=31536000',
+      'Cross-Origin-Resource-Policy': 'same-origin',
       'X-Robots-Tag': 'noindex, nofollow',
-      'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+      'Permissions-Policy': 'geolocation=(self), microphone=(), camera=()',
     };
+    if (path === '/street-map')
+      return new Response(street, {
+        headers: {
+          ...headers,
+          'Content-Type': 'text/html; charset=utf-8',
+          'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+          'Content-Security-Policy':
+            "sandbox allow-scripts; default-src 'none'; connect-src https://tiles.openfreemap.org; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js; style-src 'unsafe-inline' https://cdn.jsdelivr.net; worker-src blob:; img-src data: blob: https://tiles.openfreemap.org; base-uri 'none'; frame-ancestors 'self'; form-action 'none'",
+        },
+      });
     if (path === '/jaipur.webp')
       return new Response(
         Uint8Array.from(atob(sunset), (c) => c.charCodeAt(0)),
@@ -328,14 +396,21 @@ export default {
         headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' },
       });
     if (path === '/')
-      return new Response(page.replace('ACCOUNT_STATE', (await session(request, env.DB)) ? 'yes' : 'no'), {
-        headers: {
-          ...headers,
-          'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy':
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      return new Response(
+        page
+          .replace('GATEWAY_MODE', enabled(env) ? 'sandbox' : 'local')
+          .replace('ACCOUNT_STATE', (await session(request, env.DB)) ? 'yes' : 'no'),
+        {
+          headers: {
+            ...headers,
+            'X-Frame-Options': 'DENY',
+            'Cross-Origin-Opener-Policy': 'same-origin',
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Security-Policy':
+              "default-src 'none'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+          },
         },
-      });
+      );
     return new Response('Not found', { status: 404, headers });
   },
 };

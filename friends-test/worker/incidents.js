@@ -5,7 +5,15 @@ const day = 86400000;
 const assigned = 'EXISTS (SELECT 1 FROM safety_staff WHERE actor=?)';
 const permitted = 'reporter<>? AND subject<>? AND ' + assigned;
 const openWindow = '(closed_at IS NULL OR closed_at>?)';
-const categories = ['Unsafe driving', 'Vehicle mismatch', 'Harassment', 'Pickup safety', 'Other'];
+const categories = [
+  'Unsafe driving',
+  'Vehicle mismatch',
+  'Harassment',
+  'Pickup safety',
+  'Lost item',
+  'Payment issue',
+  'Other',
+];
 const outcomes = [
   'Contacted parties',
   'Restrictions applied',
@@ -136,5 +144,17 @@ export async function safetyAPI(db, who, q, now) {
     )
     .bind(now - 7 * day, who, who, who)
     .all();
-  return { policy, cases: cases.results, holds: holds.results };
+  const totals = await db
+    .prepare(
+      `SELECT count(*) AS openGroups,
+    coalesce(sum(json_array_length(payload,'$.people')),0) AS memberships,
+    coalesce(sum(json_array_length(payload,'$.rides')),0) AS rides,
+    coalesce(sum((SELECT count(*) FROM json_each(payload,'$.rides') t WHERE json_extract(t.value,'$.status')='running')),0) AS running,
+    coalesce(sum((SELECT count(*) FROM json_each(payload,'$.rides') t WHERE json_extract(t.value,'$.status')='cancelled')),0) AS cancelled,
+    coalesce(sum((SELECT count(*) FROM json_each(payload,'$.requests') t WHERE json_extract(t.value,'$.status')='waiting' AND json_extract(t.value,'$.departure')>?)),0) AS waiting
+    FROM ride_groups WHERE expires_at>?`,
+    )
+    .bind(now, now)
+    .first();
+  return { policy, cases: cases.results, holds: holds.results, totals };
 }

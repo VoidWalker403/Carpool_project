@@ -1,3 +1,6 @@
+import { packageAction, packageViews, clearPending, onBoard, safetySignals, alertViews } from './handoffs.js';
+import { paymentView, settle, position, meterSummary, pricedRoute } from './travel.js';
+export { automatic, hubs, waypoints, routeModel, distance, hub } from './travel.js';
 // Pure ride rules shared with the local practice board. No storage or authentication here.
 const WEEK = 7 * 86400000,
   MIN = 60000;
@@ -81,7 +84,12 @@ function reviewDriver(g, me, row, q, now) {
       'Check the passenger seat count.',
     );
     insist(q.consent === true, 'Confirm you can show your documents in person.');
+    insist(
+      q.boardingRule === 'park' && q.unfitRule === 'cancel',
+      'Complete the two safety questions correctly before submitting.',
+    );
     me.driver = {
+      training: now,
       id: id(),
       vehicle,
       tail: q.tail,
@@ -101,6 +109,16 @@ function reviewDriver(g, me, row, q, now) {
     403,
   );
   insist(d.id === q.application, 'Application changed. Check the new details.', 409);
+  if (q.decision === 'declined' || q.decision === 'revoked') {
+    const trouble = [
+      'Document mismatch',
+      'Expired or missing document',
+      'Safety concern',
+      'Unable to verify',
+      'Other',
+    ];
+    d.reason = trouble.includes(q.reason) ? q.reason : 'Unable to verify';
+  }
   if (q.decision === 'revoked') {
     insist(d.status === 'approved', 'Review already changed.', 409);
     for (const ride of g.rides)
@@ -122,9 +140,35 @@ function reviewDriver(g, me, row, q, now) {
         Number.isSafeInteger(q.until) && q.until > now,
         'Choose the earliest document expiry or an earlier review deadline.',
       );
+      insist(d.training, 'Ask the driver to reapply and complete safety training.', 409);
+      insist(
+        ['Physical originals', 'DigiLocker', 'mParivahan'].includes(q.source),
+        'Choose how you checked the records.',
+      );
+      insist(
+        q.pollution === true && q.permit === true && q.training === true,
+        'Complete pollution, permit and training checks.',
+      );
+      d.source = q.source;
+      const types = ['licence', 'registration', 'insurance', 'pollution'];
+      d.expiries = {};
+      for (const doc of types) {
+        const end = q[doc + 'End'];
+        insist(Number.isSafeInteger(end) && end > now, 'Set a valid review deadline for each document.');
+        d.expiries[doc] = Math.min(row.expires_at, end);
+      }
       d.staff = !!row.strict_mode;
-      d.until = Math.min(q.until, row.expires_at);
-      d.checks = { photo: true, licence: true, registration: true, insurance: true, seats: true };
+      d.until = Math.min(q.until, row.expires_at, ...Object.values(d.expiries));
+      d.checks = {
+        photo: true,
+        licence: true,
+        registration: true,
+        insurance: true,
+        seats: true,
+        pollution: true,
+        permit: true,
+        training: true,
+      };
     }
   }
   d.status = q.decision;
@@ -153,6 +197,9 @@ function publicView(row, g, me) {
     now = Date.now();
   return {
     room: row.id,
+    parcels: packageViews(g, me.id),
+    alerts: alertViews(g, me, now),
+    trusted: (me.contacts ?? []).filter((t) => findMember(g, t)),
     me: me.id,
     owner,
     invite: owner ? row.invite : undefined,
@@ -196,6 +243,16 @@ function publicView(row, g, me) {
         service: r.service ?? 'City',
         bags: r.bags ?? 0,
         stops: r.stops ?? [],
+        flight: r.flight,
+        pricing: r.pricing,
+        option: r.option,
+        split: r.split,
+        metres: r.metres,
+        minutes: r.minutes,
+        payment: aboard ? paymentView(r, me) : undefined,
+        meter: aboard ? meterSummary(r) : undefined,
+        reviewSource: aboard ? r.reviewSource : undefined,
+        riderStars: mine ? r.riderStars : booked ? r.riderStars?.[me.id] : undefined,
         pickupAt: r.pickupAt,
         started: r.started,
         completed: r.completed,
@@ -251,7 +308,10 @@ function createTrip(g, me, input, now, end) {
   const journey = itinerary(input);
   const { departure, seats, fare } = input;
   insist(
-    Number.isSafeInteger(departure) && departure > now && departure < end - MIN,
+    Number.isSafeInteger(departure) &&
+      departure > now &&
+      departure < end - MIN &&
+      departure <= now + 90 * 86400000,
     'Choose a future departure before this group expires.',
   );
   insist(Number.isInteger(seats) && seats >= 1 && seats <= 8, 'Offer 1–8 seats.');
@@ -264,6 +324,7 @@ function createTrip(g, me, input, now, end) {
     id: id(),
     driver: me.id,
     ...journey,
+    ...pricedRoute(input, journey, now),
     departure,
     seats,
     fare,
@@ -287,6 +348,26 @@ function clash(g, me, r) {
   );
 }
 function mutate(g, me, row, q, now) {
+  if (g.alerts) g.alerts = g.alerts.filter((x) => x.at > now - 3600000);
+  if (['contacts', 'helpAlert', 'safeAgain'].includes(q.action)) return safetySignals(g, me, q, now);
+  if (
+    ['parcelSend', 'parcelAccept', 'parcelCancel', 'parcelVerify', 'parcelReturn', 'parcelReset'].includes(
+      q.action,
+    )
+  ) {
+    if (q.action === 'parcelSend' || q.action === 'parcelAccept') {
+      insist(!g.paused && !row.halted, 'Parcel requests are paused.', 409);
+      if (q.action === 'parcelAccept')
+        insist(
+          g.parcels?.some((p) => p.id === q.parcel && q.ride === p.ride),
+          'Choose the current parcel.',
+          409,
+        );
+    }
+    return packageAction(g, me, row, q, now);
+  }
+  for (const trip of g.rides)
+    if (trip.beacon && now - (trip.beacon.point?.saved ?? trip.beacon.since) > 120000) delete trip.beacon;
   const host = g.owner === me.id;
   if (['applyDriver', 'reviewDriver', 'pauseGroup'].includes(q.action))
     return reviewDriver(g, me, row, q, now);
@@ -313,6 +394,9 @@ function mutate(g, me, row, q, now) {
       'Revoke your active driver approvals before leaving.',
       409,
     );
+    insist(!onBoard(g, me.id), 'Complete or return your parcel first.', 409);
+    clearPending(g, null, me.id);
+    if (g.alerts) g.alerts = g.alerts.filter((a) => a.by !== me.id);
     for (const ride of g.rides) {
       if (ride.driver === me.id || ride.passengers.includes(me.id)) remember(ride, me);
       if (ride.links) delete ride.links[me.id];
@@ -330,6 +414,11 @@ function mutate(g, me, row, q, now) {
       'Complete the driver check for this group before offering a ride.',
       403,
     );
+    insist(
+      d.training && d.checks?.training,
+      'Complete a fresh driver check with training before posting new trips.',
+      409,
+    );
     insist(d.id === q.application, 'Driver details changed. Reopen the form.', 409);
     insist(q.publicStop === true, 'Confirm you chose public meeting points.');
     insist(
@@ -344,6 +433,7 @@ function mutate(g, me, row, q, now) {
       vehicle: d.vehicle,
       tail: d.tail,
       reviewer: d.reviewer,
+      reviewSource: d.source,
     });
     return;
   }
@@ -351,6 +441,21 @@ function mutate(g, me, row, q, now) {
   insist(r, 'Ride unavailable.', 404);
   const mine = r.driver === me.id,
     reserved = r.passengers.includes(me.id);
+  if (['gpsStart', 'gpsStop', 'gpsPoint'].includes(q.action)) return position(r, me, q, now);
+  if (['payee', 'payClaim', 'payReceive', 'payDispute'].includes(q.action))
+    return settle(r, me, q, now, !!g.demo);
+  if (q.action === 'riderRate') {
+    insist(
+      mine && r.status === 'completed' && r.passengers.includes(q.member),
+      'Choose a passenger on a finished trip.',
+      403,
+    );
+    insist(Number.isInteger(q.stars) && q.stars >= 1 && q.stars <= 5, 'Choose one to five stars.');
+    const scores = (r.riderStars ??= {});
+    insist(!scores[q.member], 'Already rated.', 409);
+    scores[q.member] = q.stars;
+    return;
+  }
   if (['book', 'start', 'checkin', 'atPickup'].includes(q.action))
     insist(eligible(g, r, now, row), 'Driver check unavailable. Ask for a new offer.', 409);
   if (['atPickup', 'rate', 'makeLink', 'revokeLink'].includes(q.action)) return tripUpdate(g, me, r, q, now);
@@ -404,6 +509,12 @@ function mutate(g, me, row, q, now) {
     remember(r, me);
     if (r.links) delete r.links[me.id];
     if (r.request) {
+      clearPending(g, r.id);
+      for (const p of g.parcels ?? [])
+        if (p.ride === r.id && p.phase === 'In transit') {
+          p.phase = 'Returning';
+          p.pin = ticket({});
+        }
       r.status = 'cancelled';
       const req = g.requests.find((x) => x.id === r.request);
       if (req) req.status = 'cancelled';
@@ -451,16 +562,32 @@ function mutate(g, me, row, q, now) {
         r.preflight = { fit: true, belts: true, route: true };
         delete r.boarding;
       }
+      clearPending(g, r.id);
       r.started = now;
       r.status = 'running';
     } else if (q.action === 'complete') {
       insist(r.status === 'running', 'Start the ride first.', 409);
       r.status = 'completed';
       r.completed = now;
+      delete r.beacon;
     } else throw new Problem('Unknown action.');
   }
 }
-export { WEEK, MIN, id, key, Problem, insist, clean, publicView, createTrip, clash, mutate };
+export {
+  ticket,
+  eligible,
+  WEEK,
+  MIN,
+  id,
+  key,
+  Problem,
+  insist,
+  clean,
+  publicView,
+  createTrip,
+  clash,
+  mutate,
+};
 
 // Deliberately illustrative cost comparisons. Only distances, times and the
 // split count are needed for this public calculator. All money is in paise.
@@ -513,10 +640,19 @@ function itinerary(input) {
   insist(['City', 'Airport', 'Intercity'].includes(service), 'Choose a trip type.');
   const bags = service === 'Airport' ? (input.bags ?? 0) : 0;
   insist(Number.isInteger(bags) && bags >= 0 && bags <= 6, 'Choose up to six bags.');
-  return { from, to, stops, service, bags };
+  const flight =
+    service === 'Airport' ? clean(input.flight ?? '', 'a flight number', 10, false).toUpperCase() : '';
+  insist(!flight || /^[A-Z0-9]{2,3}\s?[0-9]{1,4}[A-Z]?$/.test(flight), 'Use a flight number such as AI 123.');
+  return { from, to, stops, service, bags, flight };
 }
 // The original request can be accepted again only if its departure is still ahead.
 function cancelOffer(g, r, now) {
+  clearPending(g, r.id);
+  for (const p of g.parcels ?? [])
+    if (p.ride === r.id && p.phase === 'In transit') {
+      p.phase = 'Returning';
+      p.pin = ticket({});
+    }
   r.status = 'cancelled';
   delete r.links;
   delete r.boarding;
@@ -539,15 +675,20 @@ function handleRequest(g, me, row, q, now) {
     insist(q.publicStop === true, 'Confirm public meeting points.');
     insist(Number.isInteger(fare) && fare >= 0 && fare <= 9999, 'Check your proposed cost share.');
     insist(
-      Number.isSafeInteger(departure) && departure > now && departure <= row.expires_at - 120 * MIN,
+      Number.isSafeInteger(departure) &&
+        departure > now &&
+        departure <= row.expires_at - 120 * MIN &&
+        departure <= now + 90 * 86400000,
       'Choose a future departure at least two hours before group expiry.',
     );
     insist(list.length < 80, 'Request limit reached for this group.', 409);
     const open = list.filter((x) => x.rider === me.id && x.status === 'waiting' && x.departure > now);
     insist(open.length < 4, 'You already have four pending requests.', 409);
+    const trip = itinerary(q);
     const req = {
       id: q.request,
-      ...itinerary(q),
+      ...trip,
+      ...pricedRoute(q, trip, now),
       rider: me.id,
       departure,
       fare,
@@ -592,6 +733,7 @@ function handleRequest(g, me, row, q, now) {
     {
       action: 'publish',
       ...req,
+      pricing: undefined,
       seats: 1,
       via1: req.stops[0],
       via2: req.stops[1],
@@ -603,6 +745,8 @@ function handleRequest(g, me, row, q, now) {
   const ride = g.rides.at(-1);
   mutate(g, passenger, row, { action: 'book', ride: ride.id }, now);
   ride.request = req.id;
+  if (req.pricing === 'auto')
+    for (const f of ['pricing', 'option', 'split', 'metres', 'minutes', 'total']) ride[f] = req[f];
   req.status = 'matched';
   req.ride = ride.id;
   return { matched: ride.id };

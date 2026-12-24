@@ -1,0 +1,145 @@
+.mini-map {
+  display: block;
+  width: 100%;
+  max-height: 178px;
+  background: #f7f6ef;
+  border-radius: 16px;
+  margin: 10px 0;
+  border: 1px solid #e9e7df;
+}
+.auto-box,
+.explore {
+  background: #f4f5f7;
+  border: 1px solid #e6e5ea;
+  border-radius: 16px;
+  padding: 15px;
+  margin-block: 6px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.auto-box label {
+  font-weight: 600;
+}
+.auto-box small,
+.stack small {
+  display: block;
+  color: #535360;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.broadcast {
+  background: #edfaf3;
+  color: #174a37;
+}
+.explore {
+  background: white;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 26px;
+  margin: 20px 0;
+}
+.explore p {
+  margin-top: 8px;
+  color: #4c4c55;
+}
+.city-view {
+  width: 100%;
+  height: 145px;
+  object-fit: cover;
+  border-radius: 15px;
+}
+.trip-links {
+  margin-bottom: 10px;
+}
+#payments .review,
+#livePoint .review,
+.upi {
+  overflow-wrap: anywhere;
+}
+#payments .review form {
+  margin-top: 12px;
+}
+#payments form .check {
+  display: flex;
+  align-items: flex-start;
+}
+#payments .upi {
+  text-align: center;
+  margin-top: 15px;
+}
+#payments .upi .invite-qr {
+  width: min(100%, 232px);
+  display: block;
+  margin: 10px auto;
+  aspect-ratio: 1;
+  height: auto;
+}
+#payments .upi p {
+  font-size: 13px;
+}
+#street {
+  display: block;
+  border: 0;
+  height: 280px;
+  width: 100%;
+  border-radius: 16px;
+}
+#livePoint small {
+  font-size: 12px;
+}
+#gpsPanel .actions {
+  margin: 12px 0 0;
+}
+#answers p {
+  margin-top: 12px;
+  line-height: 1.5;
+}
+#reviewDriver input[type='datetime-local'] {
+  min-width: 0;
+}
+#reviewDriver details label {
+  display: block;
+  margin-top: 10px;
+}
+@media (max-width: 385px) {
+  .auto-box .cols {
+    grid-template-columns: 1fr;
+  }
+  .auto-box .between {
+    flex-wrap: wrap;
+  }
+  .auto-box {
+    padding: 12px;
+  }
+  .auto-box select {
+    max-width: 100%;
+  }
+}
+@media print {
+  .no-print,
+  .upi,
+  #street,
+  #gpsPanel {
+    display: none !important;
+  }
+}
+
+#home.planning .auto-hint {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #ffcf68;
+  margin: 10px 0 2px;
+}
+#routeMap small {
+  margin-top: 6px;
+}
+#payments small {
+  font-weight: 500;
+}
+.review input,
+.review select {
+  max-width: 100%;
+}

@@ -6,20 +6,23 @@ const paused = () => state.paused || state.sitePaused;
 const driverReady = () =>
   (!state.strict || state.application?.staff) &&
   state.application?.status === 'approved' &&
+  !!state.application.checks?.training &&
   state.application.until > now();
 const reviewLabel = (d) =>
   !d
     ? 'Request a driver check'
-    : state.strict && d.status === 'approved' && !d.staff
-      ? 'Staff check required'
-      : d.status === 'approved' && d.until <= now()
-        ? 'Check expired'
-        : {
-            pending: 'Awaiting review',
-            approved: 'Group checked',
-            declined: 'Check declined',
-            revoked: 'Approval revoked',
-          }[d.status];
+    : d.status === 'approved' && !d.checks?.training
+      ? 'Renew with training'
+      : state.strict && d.status === 'approved' && !d.staff
+        ? 'Staff check required'
+        : d.status === 'approved' && d.until <= now()
+          ? 'Check expired'
+          : {
+              pending: 'Awaiting review',
+              approved: 'Group checked',
+              declined: 'Check declined',
+              revoked: 'Approval revoked',
+            }[d.status];
 const passengerLimit = () => (practice ? 8 : (state.application?.capacity ?? 1));
 function safetyStrip() {
   const next = state.queue.filter((d) => d.status === 'pending').length;
@@ -52,7 +55,7 @@ function driverPanel() {
    )
    .join('')}
  <div class="review highlight"><small>YOUR VEHICLE</small><h3>${reviewLabel(d)}</h3>
- ${d ? `<p>${safe(d.vehicle)} · •••• ${d.tail} · ${d.capacity} passenger seats</p><p class="sub">Reviewer · ${safe(person(d.reviewer))}${d.status === 'approved' ? '<br>Valid until ' + stamp(d.until) : ''}</p>` : ''}
+ ${d ? `<p>${safe(d.vehicle)} · •••• ${d.tail} · ${d.capacity} passenger seats</p><p class="sub">Reviewer · ${safe(person(d.reviewer))}${d.status === 'approved' ? '<br>Valid until ' + stamp(d.until) + ' · ' + safe(d.source) : d.reason ? '<br>' + safe(d.reason) : ''}</p>` : ''}
  ${state.people.length < 2 ? `<p>Invite a ${state.strict ? 'site operator' : 'trusted friend'} to review you first.</p>${state.owner ? btn('invite', 'Invite friends', 'alt small') : ''}` : btn('application', d ? 'Request a new check' : 'Submit vehicle', 'small')}
  </div>
  ${
@@ -93,6 +96,9 @@ function application() {
      : `<p>Reviewer · ${safe(state.people[0].name)} (host)</p>`
  }
  <p class="sub">Group members see the vehicle description on your offers. Your reviewer and booked passengers see the last four digits.</p>
+ <div class="review stack"><b>Driver safety training</b><p>Check each person’s boarding code while safely parked. Check belts and seating. Never operate the phone while moving. If tired or unfit to drive, cancel and rest.</p>
+ <label>When should you check codes?<select name="boardingRule" required><option value="">Choose one</option><option value="moving">On the way</option><option value="park">While safely parked</option></select></label>
+ <label>You are too tired to drive. What next?<select name="unfitRule" required><option value="">Choose one</option><option value="cancel">Cancel the ride and rest</option><option value="continue">Continue to pickup</option></select></label></div>
  ${checkField('consent', 'I can show the originals and the vehicle to my reviewer in person.')}
  <button class="btn full">Send for review</button></form>`,
   );
@@ -107,16 +113,29 @@ function review(key) {
  <form id="reviewDriver">${hidden('member', d.member)}${hidden('application', d.id)}
  ${
    pending
-     ? `<p class="sub">Compare originals in person. Decline if any check fails or you cannot confirm it.</p>
+     ? `<p class="sub">Compare originals with the person and car in front of you. You can use the official <a href="https://parivahan.gov.in/en/content/license-registration-details-page" target="_blank" rel="noreferrer">Parivahan service ↗</a> yourself. Do not enter ID numbers here. Decline if any check fails.</p>
+ <label>Evidence inspected<select name="source" required><option value="">Choose source</option>${selection(['Physical originals', 'DigiLocker', 'mParivahan'])}</select></label>
  ${checkField('photo', 'I matched the person to their photo ID.')}
  ${checkField('licence', 'Their driving licence is current and covers this vehicle.')}
  ${checkField('registration', 'I matched the car and plate to its registration.')}
  ${checkField('insurance', 'I checked current insurance for this use.')}
  ${checkField('seats', 'I checked the passenger seat count and working belts.')}
+ ${checkField('pollution', 'Pollution certificate is valid or this car is exempt.')}
+ ${checkField('permit', 'I confirmed the vehicle can be used for this private trip.')}
+ ${checkField('training', 'The driver passed the safety questions and demonstrated the boarding procedure.')}
+ <details class="review" open><summary>Document review deadlines</summary><p class="sub">For each item choose the earlier of its expiry and group closure. For an exemption, use the group end.</p>
+ ${['licence', 'registration', 'insurance', 'pollution'].map((k) => `<label>${k.charAt(0).toUpperCase() + k.slice(1)}<input type="datetime-local" name="${k}End" required min="${localInput(now() + 60000)}" max="${localInput(state.expires)}" value="${localInput(state.expires)}"></label>`).join('')}</details>
  <label>Review valid until · local time<input type="datetime-local" name="until" required min="${localInput(now() + 60000)}" max="${localInput(state.expires)}" value="${localInput(state.expires)}"></label>
  <p class="sub">Choose the earliest document expiry or the group end, whichever comes first.</p>
- <button class="btn full" value="approved">Approve for this group</button><button class="btn alt full" formnovalidate value="declined">Decline check</button>`
-     : `<p>Reviewed ${stamp(d.decided)} · expires ${stamp(d.until)}</p><p>Revoking this approval cancels the driver’s open offers, including reservations. A ride already in progress can still be finished.</p>
+ <button class="btn full" value="approved">Approve for this group</button>
+ <label>Reason if declining<select name="reason">${selection(['Unable to verify', 'Document mismatch', 'Expired or missing document', 'Safety concern', 'Other'])}</select></label><button class="btn alt full" formnovalidate value="declined">Decline check</button>`
+     : `<p>${safe(d.source)} · ${d.training ? 'Safety training passed' : 'Earlier review'}</p>${Object.entries(
+         d.expiries ?? {},
+       )
+         .map(([k, v]) => `<p>${safe(k)} · checked until ${stamp(v)}</p>`)
+         .join(
+           '',
+         )}<p>Reviewed ${stamp(d.decided)} · expires ${stamp(d.until)}</p><p>Revoking this approval cancels the driver’s open offers, including reservations. A ride already in progress can still be finished.</p>
  <button class="btn red full" value="revoked">Revoke and cancel open rides</button>`
  }
  </form>`,
@@ -204,7 +223,7 @@ function reportForm(r) {
     `<p class="sub">Private to site operators. This queue has no guaranteed response time and may be unstaffed. In danger in India? <a href="tel:112">Call 112</a> now.</p>
  <form id="report">${hidden('ride', r.id)}
  <label>Who is this about?<select name="member" required><option value="">Choose a participant</option>${r.contacts.map((p) => `<option value="${p.id}">${safe(p.name)}</option>`).join('')}</select></label>
- <label>Concern<select name="category" required><option value="">Choose a category</option>${['Unsafe driving', 'Vehicle mismatch', 'Harassment', 'Pickup safety', 'Other'].map((c) => `<option>${c}</option>`).join('')}</select></label>
+ <label>Concern<select name="category" required><option value="">Choose a category</option>${['Unsafe driving', 'Vehicle mismatch', 'Harassment', 'Pickup safety', 'Lost item', 'Payment issue', 'Other'].map((c) => `<option>${c}</option>`).join('')}</select></label>
  <label>What happened? (optional)<textarea rows="3" name="detail" maxlength="350" placeholder="Brief facts only. Leave out ID numbers, contacts and addresses."></textarea></label>
  <p class="sub">The report links both accounts to the trip. It survives group deletion and stays visible for up to 30 days after closure. Submit once per person per ride.</p>
  <button class="btn full">Submit report</button></form>`,
@@ -234,6 +253,7 @@ async function consoleAction(action, fields = {}) {
     modal(
       'Operator console',
       `<div class="stack safety">
+    <div class="review"><b>Active groups · ${data.totals.openGroups}</b><p>${data.totals.memberships} memberships · ${data.totals.rides} rides</p><p>${data.totals.running} travelling · ${data.totals.cancelled} cancelled · ${data.totals.waiting} waiting for drivers</p></div>
     <p>Site bookings · <b>${policy.halted ? 'Paused' : 'Open'}</b></p>
     ${btn('policy', policy.halted ? 'Resume site bookings' : 'Pause site bookings', policy.halted ? 'alt' : 'red-line', policy.version + '|' + (policy.halted ? 'resume' : 'pause'))}
     ${holds.map((x) => `<div class="review">Restriction · ${x.id.slice(0, 10)} until ${stamp(x.closed_at + 604800000)}${btn('lift', 'Lift restriction', 'alt small', x.id)}</div>`).join('')}
@@ -268,8 +288,13 @@ function safetySubmit(action, fields, button) {
   if (action.startsWith('resolve-')) return consoleAction('handleCase', { ...fields, next: 'Closed' });
   if (action === 'reviewDriver') fields.decision = button?.value;
   if (action === 'applyDriver') fields.capacity = Number(fields.capacity);
+  for (const k of ['licenceEnd', 'registrationEnd', 'insuranceEnd', 'pollutionEnd'])
+    if (fields[k]) fields[k] = new Date(fields[k]).getTime();
   if (fields.until) fields.until = new Date(fields.until).getTime();
   for (const k of [
+    'pollution',
+    'permit',
+    'training',
     'photo',
     'licence',
     'registration',
