@@ -1,12 +1,18 @@
-# Carpool Together
+# RideMates
 
 This is a small private-group pilot on Cloudflare Workers with shared D1 seat inventory. It runs independently of the Django service. Use fictional rides, nicknames and public meeting points. It has no driver vetting, emergency handling, payments or dispatch.
+
+## Explore without a passkey
+
+Choose **Try the demo** or open `/#demo`. The example group and rides exist only in the current tab. The demo uses the same booking rules as real groups, never sends demo actions to the database and resets on refresh or exit. A demo booking does not reserve a real seat. The sign-in screen and private groups still use the site's original hostname. Existing passkeys may display the former name Carpool Together.
+
+In a group, search for pickup, destination or driver and filter by day. **Bookable** hides full, conflicting, departed and already reserved trips. **Offer return** starts a new offer with the stops reversed. A calendar download records the departure as a local file with its stops and time. It has no invite or passenger data and does not sync later changes. Delete it if a ride is cancelled.
 
 ## Test on two phones
 
 1. Open the live app in your phone’s primary browser. Choose **Create a passkey** and confirm using the device screen lock. Use **Sign in with a passkey** on later visits.
 2. Give the group a name and choose your nickname. Keep the sample ride selected to test three available seats.
-3. Choose **Invite friends** and show the QR code. On another phone, scan it with the camera and open the link. Each friend creates their own passkey once or signs in with an existing one. The link stays in place through sign-in.
+3. Choose **Invite friends** and show the QR code. On another phone, scan it with the camera and open the link. Hosts can save a PNG for private sharing. Guests can also paste the complete invite via the QR button. Each friend creates their own passkey once or signs in with an existing one. The link stays in place through sign-in.
 4. Join, book one seat, then check the first phone for the updated count. Try cancelling, booking again and sending a message.
 5. **Replace QR code and link** invalidates old links and saved images. It preserves group memberships. **Close group** removes the group's row, including rides and messages.
 
