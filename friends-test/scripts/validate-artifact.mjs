@@ -1,25 +1,24 @@
-import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const workerPath = resolve(projectRoot, "dist/server/index.js");
-const manifestPath = resolve(projectRoot, "dist/.openai/hosting.json");
-
-const [source, manifest] = await Promise.all([
-  readFile(workerPath, "utf8"),
-  readFile(manifestPath, "utf8"),
-]);
-JSON.parse(manifest);
-
-// A data URL forces ESM parsing even though the generated output has no package.json.
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-const workerModule = await import(moduleUrl);
-assert.equal(
-  typeof workerModule.default?.fetch,
-  "function",
-  `${pathToFileURL(workerPath)} must export default.fetch`,
-);
-
-console.log("Artifact is valid ESM and exports default.fetch");
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {readFileSync} from 'node:fs';
+import {checkAuth} from '../tests/passkeys.test.mjs';
+import assert from 'node:assert/strict';
+const mf=new Miniflare(convertV4MiniflareOptions({cf:false,
+  modules:true,scriptPath:'dist/worker.mjs',compatibilityDate:'2026-12-17',
+  d1Databases:['DB'],host:'127.0.0.1',port:0
+}));
+try{
+ const db=await mf.getD1Database('DB');
+ for(const migration of ['0000_ride_groups','0001_passkeys']){
+   const sql=readFileSync('drizzle/'+migration+'.sql','utf8').replace(/^--.*$/gm,'');
+   for(const statement of sql.split(';').filter(s=>s.trim()))await db.prepare(statement).run();
+ }
+ await checkAuth(async req=>mf.dispatchFetch(req.url,{method:req.method,headers:Object.fromEntries(req.headers),body:await req.text()}));
+ for(const path of ['/','/ui.js','/passkeys.js']){
+   const res=await mf.dispatchFetch('https://carpool.example.test'+path);
+   assert.equal(res.status,200);
+   const text=await res.text();
+   assert.doesNotMatch(text,/chatgpt\.site|Sign in with ChatGPT/i);
+   if(path==='/passkeys.js')assert.match(text,/SimpleWebAuthnBrowser/);
+ }
+ console.log('Passkey, session and group test passed in workerd.');
+}finally{await mf.dispose()}

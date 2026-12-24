@@ -6,7 +6,7 @@ Carpool is a Django web application for an invitation-only group sharing schedul
 
 ## Test with friends on different phones
 
-[Carpool Together](friends-test/README.md) is a separate small-group test with a public welcome page, ChatGPT sign-in, private invitations and a shared seat inventory. Use fictional rides. Its data and login are separate from this Django application.
+[Carpool Together](friends-test/README.md) is a separate small-group test with a public welcome page, passkey sign-in, private QR invitations and a shared seat inventory on Cloudflare. Use fictional rides. Its data and login are separate from this Django application.
 
 ## Try two accounts on Windows
 
