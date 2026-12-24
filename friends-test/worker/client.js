@@ -133,8 +133,8 @@ function help() {
     `<ol class="guide">
     <li><b>Use a passkey</b><p>Choose Create a passkey and use your screen lock. Your PIN and biometrics stay on your device. Use your original passkey to return to your groups.</p></li>
     <li><b>Bring your friends</b><p>Create a group or scan your host’s QR code. Only share the invite privately. Anyone with the link can sign in and join.</p></li>
-    <li><b>Choose a trip</b><p>Offer a ride or book one seat. Check the local departure time and use ride chat to agree on a public pickup point.</p></li>
-    <li><b>Keep it private</b><p>Groups expire in seven days. Use nicknames and sample trips. This pilot has no payments, driver checks or emergency services.</p></li>
+    <li><b>Choose a trip</b><p>Ask a friend to review you before offering a ride, or book a seat. Check the local departure time and use ride chat to agree on a public pickup point.</p></li>
+    <li><b>Keep it private</b><p>Groups expire in seven days. Use nicknames and sample trips. Driver checks are performed by group members. This pilot has no payments or emergency response. Never post IDs, boarding codes or home addresses in chat.</p></li>
   </ol><p class="sub">Trouble with a passkey? Open the link in your main browser, outside of messaging apps. Older passkeys may say Carpool Together.</p>`,
   );
 }
@@ -144,7 +144,7 @@ function practiceBoard() {
   const t = Date.now();
   const people = ['Anya', 'Kabir', 'Mira', 'Dev', 'Sam'].map((name) => ({ id: id(), name }));
   const me = people[4],
-    g = { title: 'Weekend crew', owner: people[0].id, people, rides: [] };
+    g = { demo: true, title: 'Weekend crew', owner: people[0].id, people, rides: [] };
   const row = { id: id(), revision: 1, expires_at: t + WEEK };
   const sample = (index, from, to, when, seats, fare, note, passengers = []) => {
     const r = createTrip(
@@ -348,10 +348,22 @@ function accept(data) {
   offset = data.now - Date.now();
   draw();
   if (renew) invite();
+  const sheet = dialog.open && $('inside').querySelector('#boarding');
+  if (sheet) {
+    const r = state.rides.find((t) => t.id === sheet.dataset.ride);
+    if (!r || !involved(r) || r.status !== 'open' || !r.valid || paused()) dialog.close();
+    else if (sheet.dataset.snapshot !== JSON.stringify([r.ticket, r.checkins])) boarding(r);
+  }
   const ticket = dialog.open && $('inside').querySelector('#receipt');
   if (ticket) {
     const r = state.rides.find((t) => t.id === ticket.dataset.ride);
-    if (!r?.booked || r.status !== 'open') {
+    if (
+      !r?.booked ||
+      r.status !== 'open' ||
+      !r.valid ||
+      paused() ||
+      ticket.dataset.code !== (r.ticket?.code ?? '')
+    ) {
       dialog.close();
       notify('Your ride has changed. Check My rides for the latest status.');
     }
@@ -373,7 +385,13 @@ const dateLabel = (ms) => {
 };
 const fareLabel = (r) => (r.fare ? '₹' + r.fare + ' est. per seat' : 'Free ride');
 const canBook = (r) =>
-  r.status === 'open' && !involved(r) && r.available > 0 && r.departure > now() && !overlaps(r);
+  r.status === 'open' &&
+  r.valid &&
+  !paused() &&
+  !involved(r) &&
+  r.available > 0 &&
+  r.departure > now() &&
+  !overlaps(r);
 const overlaps = (r) =>
   state.rides.some(
     (t) => r.id !== t.id && !done(t) && involved(t) && Math.abs(t.departure - r.departure) < 1800000,
@@ -401,11 +419,31 @@ function card(r) {
             : r.available + ' of ' + r.seats + ' seats left';
   const actions = [];
   if (open && driver) {
-    if (now() < r.departure + 3600000) actions.push(btn('start', 'Start ride', 'small', r.id));
+    if (now() < r.departure + 3600000 && r.valid && !paused())
+      actions.push(
+        practice
+          ? btn('start', 'Start ride', 'small', r.id)
+          : btn(
+              'boarding',
+              icon('ticket') +
+                'Boarding · ' +
+                r.checkins.filter((t) => t.checked).length +
+                '/' +
+                r.passengers.length,
+              'small',
+              r.id,
+            ),
+      );
     actions.push(btn('cancel', 'Cancel ride', 'small red-line', r.id));
   }
   if (r.status === 'running' && driver) actions.push(btn('complete', 'Finish ride', 'small', r.id));
   if (canBook(r)) actions.push(btn('book', icon('ticket') + 'Book a seat', 'small', r.id));
+  if (!practice && r.booked && r.ticket && open && r.valid && !paused())
+    actions.push(
+      btn('boarding', icon('ticket') + (r.ticket.checked ? 'Checked in' : 'Boarding code'), 'small', r.id),
+    );
+  if (!practice && mine && ['running', 'completed'].includes(r.status) && !r.arrived.includes(state.me))
+    actions.push(btn('arrive', 'I arrived', 'small alt', r.id));
   if (open && r.booked) actions.push(btn('withdraw', 'Cancel booking', 'small red-line', r.id));
   if (mine)
     actions.push(
@@ -420,6 +458,9 @@ function card(r) {
     actions.push(btn('return', icon('swap') + 'Offer return', 'text', r.id));
   if (open && mine && !late && !practice)
     actions.push(btn('calendar', icon('calendar') + 'Calendar', 'text', r.id));
+  if (mine && !practice) actions.push(btn('safety', icon('shield') + 'Trip safety', 'text', r.id));
+  if (!mine && !practice && r.contacts.length)
+    actions.push(btn('reportForm', 'Report a concern', 'text', r.id));
   const role = driver ? 'You’re the driver' : done(r) ? 'Passenger' : 'Your seat is booked';
   const limited = done(r) || (open && (late || !r.available));
   return `<article class="card ${mine ? 'mine' : ''}">
@@ -431,6 +472,8 @@ function card(r) {
       state.people.findIndex((m) => m.id === r.driver),
     )}<span>${safe(person(r.driver))} · Driver</span>
     ${mine ? `<strong>${icon('check')}${role}</strong>` : ''}</div>
+    ${carDetails(r)}
+    ${r.arrived?.length ? `<p class="sub">Arrived · ${r.arrived.map((id) => safe(person(id))).join(', ')}</p>` : ''}
     ${r.note ? `<p class="note">${icon('pin')}${safe(r.note)}</p>` : ''}
     ${mine ? `<p class="sub">Passengers · ${r.passengers.length ? r.passengers.map((id) => safe(person(id))).join(', ') : 'None yet'}</p>` : ''}
     ${!mine && open && !late && r.available && overlaps(r) ? '<p class="note amber">You have a ride within 30 minutes of this one.</p>' : ''}
@@ -487,6 +530,7 @@ function draw() {
         <div class="actions">${btn('offer', icon('plus') + 'Offer ride', 'ink')}${g.owner ? btn('invite', icon('qr') + 'Invite friends', 'alt') : ''}</div>
       </div>
     </div>
+    ${practice ? '' : safetyStrip()}
     <div class="board-grid">
       <section class="rides" aria-label="Rides">
         <div class="tabs">${Object.entries({ all: 'Group rides', mine: 'My rides', past: 'History' })
@@ -531,9 +575,16 @@ function localInput(ms) {
   return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 function offer(back) {
+  if (!practice && paused()) return notify('Offers are paused.');
+  if (!practice && !driverReady()) return driverPanel();
   const first = Math.ceil((now() + 60000) / 60000) * 60000,
-    last = state.expires - 61000;
-  if (first >= last) return notify('This group expires shortly. Start another group to offer a ride.');
+    last = practice
+      ? state.expires - 61000
+      : Math.min(state.expires - 7200000, state.application.until - 1000);
+  if (first >= last)
+    return notify(
+      'Too little time before the driver check or group expires. Check again or start another group.',
+    );
   const prev = state.rides.find((r) => r.id === back && r.driver === state.me);
   const suggested = Math.max(now() + 7200000, (prev?.departure ?? 0) + 7200000);
   if (prev && suggested > last)
@@ -551,9 +602,16 @@ function offer(back) {
       .filter((m) => now() + m * 60000 < last)
       .map((m) => btn('later', m === 30 ? 'In 30 min' : 'In ' + m / 60 + ' hr', 'alt small', m))
       .join('')}</div>
-    <div class="cols"><label>Available seats<select name="seats">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option ${n === (prev?.seats ?? 3) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="cols"><label>Available seats<select name="seats">${[1, 2, 3, 4, 5, 6, 7, 8]
+      .slice(0, passengerLimit())
+      .map(
+        (n) =>
+          `<option ${n === Math.min(passengerLimit(), prev?.seats ?? 3) ? 'selected' : ''}>${n}</option>`,
+      )
+      .join('')}</select></label>
     <label>₹ per seat<input name="fare" value="${prev?.fare ?? 0}" required type="number" min="0" max="9999" inputmode="numeric"></label></div>
     <label>Pickup note (optional)<input name="note" maxlength="120" placeholder="Meet beside the ticket office"></label>
+    ${practice ? '' : hidden('application', state.application.id) + checkField('publicStop', 'I chose public, accessible stops where it is safe to pull over.')}
     <p class="sub">Use a public stop. Set ₹0 for a free ride. Leave 30 minutes between trips. No money is collected.</p>
     <button class="btn full">${practice ? 'Publish demo ride' : 'Publish ride'} ${icon('route')}</button>
   </form>`,
@@ -647,7 +705,10 @@ const decisions = {
     'Replace QR code and link',
     'The previous QR code and link will stop working. Current members keep their access.',
   ],
-  close: ['Close group', 'This permanently deletes the group, rides and messages for everyone.'],
+  close: [
+    'Close group',
+    'This permanently deletes the group, rides and messages for everyone. Private safety reports are retained separately.',
+  ],
   leave: ['Leave group', 'Your rides will no longer appear in My groups. You’ll need an invite to return.'],
   book: ['Book a seat', 'Reserve one seat for yourself. No money will be collected.'],
 };
@@ -661,6 +722,7 @@ function confirmChoice(act, key) {
   modal(
     title + '?',
     `<div class="stack"><p><b>${name}</b></p><p>${details}</p>
+    ${act === 'book' ? carDetails(ride) : ''}
     <div class="actions">${btn('dismiss', 'Go back', 'alt')}${btn('confirm', title, bad ? 'red' : '', act + '|' + key)}</div></div>`,
   );
 }
@@ -670,7 +732,13 @@ async function refresh(manual = false) {
   const snapshot = state;
   const previous = snapshot.now;
   try {
-    const data = await api('sync', { room: snapshot.room, rev: snapshot.rev });
+    const data = await api('sync', {
+      room: snapshot.room,
+      rev: snapshot.rev,
+      sitePaused: snapshot.sitePaused,
+      strict: snapshot.strict,
+      asOf: snapshot.now,
+    });
     if (state !== snapshot || busy) return;
     if (!data.same) {
       const changed = data.rides.filter((r) =>
@@ -735,7 +803,16 @@ async function change(action, fields, button) {
       resetFilters();
     }
     accept(data);
-    if (action === 'rotate') invite();
+    if (['checkin', 'resetCode'].includes(action)) {
+      const ride = state.rides.find((r) => r.id === fields.ride);
+      if (ride?.status === 'open' && involved(ride)) boarding(ride);
+      if (data.incorrect)
+        notify(
+          data.remaining
+            ? 'Incorrect code. ' + data.remaining + ' attempts left.'
+            : 'Code locked. Ask the passenger to reset it.',
+        );
+    } else if (action === 'rotate') invite();
     else if (action === 'book') {
       const trip = state.rides.find((r) => r.id === fields.ride);
       if (trip) receipt(trip);
@@ -749,6 +826,10 @@ async function change(action, fields, button) {
     } else
       notify(
         {
+          applyDriver: 'Vehicle sent for review.',
+          reviewDriver: 'Driver decision saved.',
+          arrive: 'Arrival shared with your ride.',
+          pauseGroup: state.paused ? 'Group bookings paused.' : 'Group pause lifted.',
           book: 'Your seat is booked.',
           withdraw: 'Booking cancelled.',
           cancel: 'Ride cancelled.',
@@ -784,9 +865,16 @@ document.addEventListener('submit', (event) => {
     else notify('Paste the complete RideMates invitation from this site.');
     return;
   }
+  if (
+    ['applyDriver', 'reviewDriver', 'preflight', 'report'].includes(action) ||
+    action.startsWith('pin-') ||
+    action.startsWith('resolve-')
+  )
+    return safetySubmit(action, fields, event.submitter);
   if (action === 'create') fields.sample = fields.sample === 'on';
   if (action === 'join') fields.invite = location.hash.slice(6);
   if (action === 'publish') {
+    fields.publicStop = fields.publicStop === 'on';
     fields.seats = Number(fields.seats);
     fields.fare = Number(fields.fare);
     fields.departure = new Date(fields.departure).getTime();
@@ -817,6 +905,7 @@ document.addEventListener('click', async (event) => {
     return init();
   }
   if (act === 'help') return help();
+  if (safetyButtons.includes(act)) return safetyClick(act, key, el);
   if (act === 'dismiss') return dialog.close();
   if (act === 'retry') return location.reload();
   if (act === 'new') return newGroup(true);
@@ -1004,10 +1093,11 @@ function receipt(r) {
   modal(
     practice ? 'Demo seat booked' : 'Your seat is booked',
     `
-    <div id="receipt" data-ride="${r.id}">
+    <div id="receipt" data-ride="${r.id}" data-code="${r.ticket?.code ?? ''}">
       <p class="date">${icon('ticket')} ${stamp(r.departure)}</p>
       <h3>${route(r)}</h3>
       <p>${safe(person(r.driver))} · ${fareLabel(r)}</p>
+      ${carDetails(r)}${ticketBody(r)}
       ${r.note ? `<p class="sub">${safe(r.note)}</p>` : ''}
     </div>
     <p class="sub detail">${practice ? 'This is a sample booking. Exit the demo to start a private group.' : 'Find this booking under My rides. Confirm the pickup point with your driver in ride chat.'}</p>
