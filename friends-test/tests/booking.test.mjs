@@ -403,3 +403,185 @@ test('staff-only policy disables samples and peer approvals and checks enrolment
   await DB.prepare('INSERT INTO safety_staff(actor) VALUES(?)').bind(actor).run();
   assert.equal((await cmd(host, 'book', { ride: newRide })).status, 200);
 });
+
+const requestTrip = () => ({
+  request: token(),
+  from: 'Library',
+  to: 'Airport',
+  via1: 'South Gate',
+  via2: 'Park',
+  departure: after(15),
+  publicStop: true,
+  fare: 90,
+  bags: 2,
+  service: 'Airport',
+});
+test('public planning uses exact reference rates and caps split sizes without creating a group', async () => {
+  const DB = database();
+  const ask = async (fields) => {
+    const res = await app.fetch(
+      new Request('https://rides.test/api', {
+        method: 'POST',
+        headers: { 'x-carpool': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'estimate',
+          service: 'City',
+          metres: 12000,
+          minutes: 30,
+          split: 2,
+          ...fields,
+        }),
+      }),
+      { DB },
+    );
+    return { status: res.status, ...(await res.json()) };
+  };
+  const q = await ask({ total: 1 });
+  assert.deepEqual(
+    q.options.map((o) => o.total),
+    [23500, 33000, 41500],
+  );
+  assert.equal(q.options[0].share, 11750);
+  assert.ok(q.expires > Date.now() + 295000);
+  assert.equal((await ask({ metres: 100, minutes: 1 })).options[0].total, 8000);
+  assert.equal((await ask({ split: 5 })).options[0].name, 'XL');
+  assert.equal((await ask({ service: 'Intercity' })).options[0].total, 325000);
+  assert.equal((await ask({ service: 'Airport' })).options[0].total, 23500);
+  for (const fields of [{ minutes: 0 }, { metres: 2.2 }, { split: 7 }, { service: 'Bike' }])
+    assert.equal((await ask(fields)).status, 400);
+  assert.equal((await DB.prepare('SELECT COUNT(*) AS n FROM ride_groups').bind().first()).n, 0);
+});
+test('two approved drivers compete for one request. One driver and one reserved seat win', async () => {
+  const { cmd, host, a, b, add } = await group();
+  const rider = await add('Passenger');
+  const apps = await Promise.all([approve(cmd, a, host), approve(cmd, b, host)]);
+  const trip = requestTrip(),
+    ask = await cmd(rider, 'requestRide', trip);
+  assert.equal(ask.requests[0].status, 'waiting');
+  assert.equal((await cmd(rider, 'requestRide', trip)).requests.length, 1);
+  assert.equal((await cmd(host, 'takeRequest', trip)).status, 403);
+  assert.equal((await cmd(rider, 'takeRequest', trip)).status, 403);
+  assert.equal((await cmd(a, 'cancelRequest', trip)).status, 403);
+  const take = (u, i) =>
+    cmd(u, 'takeRequest', { ...trip, application: apps[i], fare: 1, from: 'Wrong', seats: 8 });
+  const results = await Promise.all([take(a, 0), take(b, 1)]);
+  assert.deepEqual(results.map((t) => t.status).sort(), [200, 409]);
+  const i = results[0].status === 200 ? 0 : 1;
+  const driver = [a, b][i],
+    other = [a, b][1 - i];
+  const view = await cmd(rider, 'sync'),
+    r = view.rides[1];
+  assert.equal(view.rides.length, 2);
+  assert.equal(view.requests[0].status, 'matched');
+  assert.equal(r.driver, results[i].me);
+  assert.equal(r.from, 'Library');
+  assert.deepEqual(r.stops, ['South Gate', 'Park']);
+  assert.equal(r.bags, 2);
+  assert.equal(r.fare, 90);
+  assert.equal(r.available, 0);
+  assert.equal(r.booked, true);
+  assert.ok(r.ticket.code);
+  assert.equal(results[i].rides[1].ticket, undefined);
+  assert.equal((await cmd(driver, 'cancel', { ride: r.id })).status, 200);
+  assert.equal((await cmd(rider, 'sync')).requests[0].status, 'waiting');
+  assert.equal((await take(other, 1 - i)).status, 200);
+  const match = (await cmd(rider, 'sync')).rides[2];
+  assert.equal((await cmd(rider, 'withdraw', { ride: match.id })).rides[2].status, 'cancelled');
+  assert.equal((await cmd(rider, 'sync')).requests[0].status, 'cancelled');
+  assert.equal((await take(driver, i)).status, 409);
+});
+test('requests respect validation, pause, profile revocation and withdrawal', async () => {
+  const { cmd, host, a, b } = await group();
+  const app = await approve(cmd, a, host);
+  const t = requestTrip();
+  for (const change of [
+    { publicStop: false },
+    { bags: 7 },
+    { via2: 'Library' },
+    { departure: after(-5) },
+    { fare: -1 },
+    { service: 'Parcel' },
+  ])
+    assert.equal((await cmd(b, 'requestRide', { ...t, ...change })).status, 400);
+  await cmd(b, 'requestRide', t);
+  await cmd(host, 'pauseGroup', { paused: true });
+  assert.equal((await cmd(a, 'takeRequest', { ...t, application: app })).status, 409);
+  assert.equal((await cmd(b, 'leave')).status, 200);
+  assert.equal((await cmd(a, 'sync')).requests.length, 0);
+  await cmd(host, 'pauseGroup', { paused: false });
+  assert.equal((await cmd(a, 'takeRequest', { ...t, application: app })).status, 409);
+});
+test('read-only trip status discloses no names, membership, chat, plate, links, stop notes or codes', async () => {
+  const { cmd, host, a, b, ride, room } = await group();
+  const booking = await cmd(a, 'book', { ride }),
+    pin = booking.rides[0].ticket;
+  const query = (token) => cmd(tokenUser, 'track', { room, token });
+  const tokenUser = token();
+  assert.equal((await cmd(b, 'makeLink', { ride })).status, 403);
+  const share = (await cmd(a, 'makeLink', { ride })).rides[0].link;
+  assert.equal((await cmd(host, 'sync')).rides[0].link, undefined);
+  assert.equal((await cmd(b, 'sync')).rides[0].link, undefined);
+  assert.equal((await cmd(b, 'atPickup', { ride })).status, 403);
+  assert.equal((await cmd(a, 'atPickup', { ride })).status, 403);
+  assert.equal((await cmd(host, 'atPickup', { ride })).status, 200);
+  const publicData = await query(share);
+  assert.ok(publicData.pickupAt);
+  assert.deepEqual(Object.keys(publicData).sort(), [
+    'departure',
+    'from',
+    'now',
+    'pickupAt',
+    'sample',
+    'status',
+    'to',
+  ]);
+  assert.equal((await cmd(a, 'revokeLink', { ride })).status, 200);
+  assert.ok((await query(share)).error);
+  const newLink = (await cmd(a, 'makeLink', { ride })).rides[0].link;
+  assert.equal((await cmd(a, 'rate', { ride, stars: 5 })).status, 403);
+  await cmd(host, 'checkin', { ride, ticket: pin.token, code: pin.code, member: booking.me });
+  await cmd(host, 'start', { ride, ...preflight });
+  assert.equal((await query(newLink)).status, 'running');
+  await cmd(host, 'complete', { ride });
+  assert.equal((await query(newLink)).status, 'completed');
+  assert.equal((await cmd(a, 'sync')).rides[0].link, newLink);
+  assert.equal((await cmd(a, 'revokeLink', { ride })).status, 200);
+  assert.equal((await query(newLink)).status, 404);
+  assert.equal((await cmd(a, 'makeLink', { ride })).status, 409);
+  assert.equal((await cmd(host, 'rate', { ride, stars: 5 })).status, 403);
+  assert.equal((await cmd(b, 'rate', { ride, stars: 5 })).status, 403);
+  assert.equal((await cmd(a, 'rate', { ride, stars: 7 })).status, 400);
+  assert.equal((await cmd(a, 'rate', { ride, stars: 5 })).rides[0].stars, 5);
+  assert.equal((await cmd(a, 'rate', { ride, stars: 1 })).status, 409);
+  assert.equal((await cmd(host, 'sync')).rides[0].stars, undefined);
+});
+test('sharing ends automatically on withdrawal or one hour after completion', async () => {
+  const { cmd, host, a, ride, DB, room } = await group();
+  await cmd(a, 'book', { ride });
+  const share = (await cmd(a, 'makeLink', { ride })).rides[0].link;
+  await cmd(a, 'withdraw', { ride });
+  assert.equal((await cmd(host, 'track', { token: share })).status, 404);
+  const latest = (await cmd(host, 'makeLink', { ride })).rides[0].link;
+  await DB.prepare(
+    "UPDATE ride_groups SET payload=json_set(payload,'$.rides[0].status','completed','$.rides[0].completed',?) WHERE id=?",
+  )
+    .bind(after(-61), room)
+    .run();
+  assert.equal((await cmd(host, 'track', { token: latest })).status, 404);
+});
+
+test('revoked approval cancels matched offer, invalidates status and reopens the request', async () => {
+  const { cmd, host, a, b } = await group();
+  const application = await approve(cmd, a, host);
+  const t = requestTrip();
+  await cmd(b, 'requestRide', t);
+  const match = await cmd(a, 'takeRequest', { ...t, application });
+  const ride = match.rides[1].id;
+  const publicLink = (await cmd(b, 'makeLink', { ride })).rides[1].link;
+  await cmd(host, 'reviewDriver', { member: match.me, application, decision: 'revoked' });
+  const result = await cmd(b, 'sync');
+  assert.equal(result.rides[1].status, 'cancelled');
+  assert.equal(result.requests[0].status, 'waiting');
+  assert.equal((await cmd(host, 'track', { token: publicLink })).status, 404);
+  assert.equal((await cmd(a, 'takeRequest', { ...t, application })).status, 403);
+});

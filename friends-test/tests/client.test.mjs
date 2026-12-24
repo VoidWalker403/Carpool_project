@@ -71,6 +71,7 @@ async function phone(DB, user, path = '/', storage = new Map()) {
     AbortSignal,
     crypto,
     URL,
+    URLSearchParams,
     TextEncoder,
     fetch: load,
   });
@@ -281,4 +282,40 @@ test('driver check, private boarding and sharing keep invites and codes out of p
   guest.run('safetyPanel(state.rides[0])');
   assert.match(guest.element('inside').innerHTML, /tel:112/);
   assert.match(guest.element('inside').innerHTML, /Report a concern/);
+});
+
+test('guest planner keeps stop names out of estimates and discards expired drafts', async () => {
+  const guest = await phone(database(), null);
+  assert.match(guest.element('gate').innerHTML, /Estimate cost/);
+  guest.run(
+    "draft={from:'Secret stop',to:'Airport',service:'City'};quoteForm();const send=fetch;let body;fetch=(url,opts)=>{body=JSON.parse(opts.body);return send(url,opts)}",
+  );
+  await guest.run("calculate({km:'12',minutes:'30',split:2,service:'City'},{})");
+  assert.deepEqual(JSON.parse(guest.run('JSON.stringify(body)')), {
+    action: 'estimate',
+    metres: 12000,
+    minutes: 30,
+    split: 2,
+    service: 'City',
+  });
+  assert.match(guest.element('inside').innerHTML, /117.5 each/);
+  guest.run('openPlan()');
+  assert.equal(guest.run('readDraft().from'), 'Secret stop');
+  guest.storage.set('ride-plan', JSON.stringify({ from: 'old', expires: Date.now() - 10 }));
+  assert.equal(guest.run('readDraft()'), null);
+  assert(!guest.storage.has('ride-plan'));
+});
+test('demo handles driver acceptance, history and rating without network traffic', async () => {
+  const guest = await phone(database(), null, '/#demo');
+  guest.run("fetch=()=>{throw new Error('demo used network')}");
+  assert.match(guest.run('requestCards()'), /Jaipur Junction/);
+  await guest.run("change('takeRequest',{request:state.requests[0].id,publicStop:true})");
+  assert.equal(guest.run('state.rides.at(-1).available'), 0);
+  assert.equal(guest.run('state.rides.at(-1).driver===state.me'), true);
+  assert.equal(guest.run('state.requests.length'), 0);
+  assert.equal(guest.run('tab'), 'mine');
+  await guest.run("change('rate',{ride:state.rides.find(r=>r.status==='completed').id,stars:4})");
+  assert.match(guest.element('inside').innerHTML, /Your rating · 4/);
+  assert.match(guest.element('inside').innerHTML, /Print or save PDF/);
+  assert.doesNotMatch(guest.element('inside').innerHTML, /Share trip status/);
 });

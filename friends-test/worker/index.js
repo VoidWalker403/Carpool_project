@@ -2,8 +2,21 @@ import { report, safetyAPI, clearToRide } from './incidents.js';
 import { auth as authenticate, session, bodyText } from './auth.js';
 // Carpool Together. A short-lived, bounded test group is one D1 row.
 // Each mutation revalidates membership and availability on a versioned snapshot.
-import { WEEK, MIN, id, key, Problem, insist, clean, publicView, createTrip, mutate } from './rides.js';
-import { client, layout, styles, art, mark } from './assets.js';
+import {
+  WEEK,
+  MIN,
+  id,
+  key,
+  Problem,
+  insist,
+  clean,
+  publicView,
+  createTrip,
+  mutate,
+  estimate,
+  sharedTrip,
+} from './rides.js';
+import { client, layout, styles, art, mark, sunset } from './assets.js';
 const reply = (body, status = 200) =>
   Response.json(body, {
     status,
@@ -35,6 +48,20 @@ async function api(req, db) {
     throw new Problem('Invalid request.');
   }
   insist(q && typeof q.action === 'string', 'Choose an action.');
+  if (q.action === 'estimate') return reply(estimate(q, Date.now()));
+  if (q.action === 'track') {
+    insist(
+      key(q.room) && typeof q.token === 'string' && /^[a-f0-9]{64}$/.test(q.token),
+      'Invalid link.',
+      404,
+    );
+    const row = await db
+      .prepare('SELECT expires_at,payload FROM ride_groups WHERE id=? AND expires_at>?')
+      .bind(q.room, Date.now())
+      .first();
+    insist(row, 'This status link has expired or been revoked.', 404);
+    return reply(sharedTrip(row, JSON.parse(row.payload), q.token, Date.now()));
+  }
   const who = await actor(req, db);
   const now = Date.now();
   if (['myReports', 'operations', 'setPolicy', 'handleCase', 'liftRestriction'].includes(q.action))
@@ -178,17 +205,27 @@ async function api(req, db) {
       409,
     );
     // Recheck the site switch in the write itself, including after concurrent retries.
-    const booking = ['publish', 'book', 'start', 'checkin'].includes(q.action);
+    const booking = [
+      'publish',
+      'book',
+      'start',
+      'checkin',
+      'takeRequest',
+      'requestRide',
+      'atPickup',
+    ].includes(q.action);
     let guard = booking ? ' AND (SELECT halted FROM safety_policy WHERE singleton=1)=0' : '';
     const extra = [];
     if (booking || q.action === 'applyDriver' || (q.action === 'reviewDriver' && q.decision === 'approved')) {
-      const r = ['book', 'start', 'checkin'].includes(q.action) && g.rides.find((t) => t.id === q.ride);
+      const r =
+        ['book', 'start', 'checkin', 'takeRequest', 'atPickup'].includes(q.action) &&
+        g.rides.find((t) => t.id === (result?.matched ?? q.ride));
       const ids = r ? [r.driver, ...r.passengers] : [me.id, q.member];
       // Staff-only mode can be configured only by the site owner. Bind the
       // current reviewer's active staff grant into every protected write.
       guard += ' AND (SELECT strict_mode FROM safety_policy WHERE singleton=1)=?';
       extra.push(row.strict_mode);
-      if (row.strict_mode) {
+      if (row.strict_mode && q.action !== 'requestRide') {
         const driverId = q.action === 'reviewDriver' ? q.member : r ? r.driver : me.id;
         const d = g.people.find((p) => p.id === driverId)?.driver;
         const reviewer = g.people.find((p) => p.id === d?.reviewer);
@@ -250,6 +287,30 @@ export default {
       'X-Robots-Tag': 'noindex, nofollow',
       'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
     };
+    if (path === '/jaipur.webp')
+      return new Response(
+        Uint8Array.from(atob(sunset), (c) => c.charCodeAt(0)),
+        {
+          headers: {
+            'Content-Type': 'image/webp',
+            'Cache-Control': 'public,max-age=86400',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        },
+      );
+    if (path === '/manifest.webmanifest')
+      return new Response(
+        JSON.stringify({
+          name: 'RideMates • Private carpool',
+          short_name: 'RideMates',
+          start_url: '/',
+          display: 'standalone',
+          theme_color: '#0b0b0f',
+          background_color: '#f4f5f7',
+          icons: [{ src: '/mark.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+        }),
+        { headers: { 'Content-Type': 'application/manifest+json' } },
+      );
     if (path === '/mark.svg')
       return new Response(mark, { headers: { ...headers, 'Content-Type': 'image/svg+xml' } });
     if (path === '/drive.svg')

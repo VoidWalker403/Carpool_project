@@ -12,6 +12,14 @@ This Worker serves a private friends pilot. The host reviews other drivers in th
 6. Under **Trip safety** share a one-time summary with a trusted contact. No live location, boarding code, private note, passenger list or invitation is included automatically. Check the text for sensitive stop or nickname details. **I arrived** shares your confirmation with the trip. It does not notify an outside contact.
 7. In immediate danger, contact local emergency services. The [India emergency number](https://www.112.gov.in/) link opens a phone dialler. A report or an arrival update does not summon help.
 
+## Sharing a trip
+
+**Trip details** can create a read-only link for a trusted contact. Anyone with a copy can see pickup, destination, the scheduled time, trip state and milestone times. Use public places and keep personal details out of the stop names. The status page omits intermediate stops, names, chat, vehicle details, the group invite, boarding codes and GPS. It refreshes every 15 seconds while visible. It does not summon help.
+
+Each participant controls their own link. Use **Revoke link** in the trip details or the completed receipt. A cancelled ride stops sharing. Withdrawing a seat or leaving the group revokes that person's link. Access also ends when the group expires or closes, one hour after completion or one hour after scheduled departure for a trip that never started. Revocation cannot erase screenshots or data already viewed. Check the recipient before sending a link or a printed receipt.
+
+Group members can see request notes, planned stops and trip details on the board. Include only what the group needs. Driver ratings are shown in aggregate and may be identifiable in a small group. Review each route and use the existing checks even for highly rated drivers.
+
 ## Operator setup
 
 No account becomes staff automatically. The database owner must verify each designated person independently and enrol a separate operator passkey account. On that account, open **Safety & help → My reports → Operator enrolment**. Compare its private 64-character lowercase hexadecimal reference directly with the owner. Never put a real reference in Git, screenshots or a group conversation. Use the D1 console for the database bound to `DB` on the intended Worker. Substitute only the verified reference.

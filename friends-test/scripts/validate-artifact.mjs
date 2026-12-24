@@ -42,7 +42,22 @@ try {
     if (path === '/ui.js') assert.match(text, /practiceBoard/);
     if (path === '/passkeys.js') assert.match(text, /SimpleWebAuthnBrowser/);
   }
-  console.log('Passkey, session and group test passed in workerd.');
+  const origin = 'https://carpool.example.test';
+  const photo = await mf.dispatchFetch(origin + '/jaipur.webp');
+  assert.equal(photo.headers.get('content-type'), 'image/webp');
+  const image = Buffer.from(await photo.arrayBuffer());
+  assert.equal(image.toString('ascii', 8, 12), 'WEBP');
+  assert.deepEqual(image, readFileSync('worker/jaipur.webp'));
+  const manifest = await mf.dispatchFetch(origin + '/manifest.webmanifest');
+  assert.equal((await manifest.json()).start_url, '/');
+  const quote = await mf.dispatchFetch(origin + '/api', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json', 'x-carpool': '1' },
+    body: JSON.stringify({ action: 'estimate', metres: 12000, minutes: 30, split: 2, service: 'City' }),
+  });
+  assert.equal(quote.status, 200);
+  assert.equal((await quote.json()).options[0].share, 11750);
+  console.log('Passkey, session, group, assets and public estimate passed in workerd.');
 } finally {
   await mf.dispose();
 }

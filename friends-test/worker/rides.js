@@ -105,8 +105,7 @@ function reviewDriver(g, me, row, q, now) {
     insist(d.status === 'approved', 'Review already changed.', 409);
     for (const ride of g.rides)
       if (ride.review === d.id && ride.status === 'open') {
-        ride.status = 'cancelled';
-        delete ride.boarding;
+        cancelOffer(g, ride, now);
       }
   } else {
     insist(
@@ -169,6 +168,9 @@ function publicView(row, g, me) {
       .filter((p) => p.driver?.reviewer === me.id && ['pending', 'approved'].includes(p.driver.status))
       .map((p) => ({ member: p.id, ...p.driver })),
     audit: owner ? (g.audit ?? []) : undefined,
+    requests: (g.requests ?? [])
+      .filter((t) => t.rider === me.id || (t.status === 'waiting' && t.departure > now))
+      .map((t) => ({ ...t, status: t.status === 'waiting' && t.departure <= now ? 'expired' : t.status })),
     people: g.people.map(({ id, name }) => ({ id, name })),
     rides: g.rides.map((r) => {
       const { id, driver, from, to, departure, seats, fare, note, status, created, chat, passengers } = r;
@@ -191,6 +193,15 @@ function publicView(row, g, me) {
         .filter((p) => p !== me.id)
         .map((p) => ({ id: p, name: findMember(g, p)?.name ?? r.former?.[p]?.name ?? 'Former member' }));
       return {
+        service: r.service ?? 'City',
+        bags: r.bags ?? 0,
+        stops: r.stops ?? [],
+        pickupAt: r.pickupAt,
+        started: r.started,
+        completed: r.completed,
+        link: aboard && shareable(r, now) ? r.links?.[me.id] : undefined,
+        stars: booked ? r.ratings?.[me.id] : undefined,
+        score: r.sample ? undefined : rating(g, driver),
         contacts,
         id,
         driver,
@@ -237,9 +248,7 @@ function publicView(row, g, me) {
 }
 
 function createTrip(g, me, input, now, end) {
-  const from = clean(input.from, 'a pickup stop', 48),
-    to = clean(input.to, 'a destination', 48);
-  insist(from.toLowerCase() !== to.toLowerCase(), 'Choose two different stops.');
+  const journey = itinerary(input);
   const { departure, seats, fare } = input;
   insist(
     Number.isSafeInteger(departure) && departure > now && departure < end - MIN,
@@ -254,8 +263,7 @@ function createTrip(g, me, input, now, end) {
   const r = {
     id: id(),
     driver: me.id,
-    from,
-    to,
+    ...journey,
     departure,
     seats,
     fare,
@@ -282,8 +290,10 @@ function mutate(g, me, row, q, now) {
   const host = g.owner === me.id;
   if (['applyDriver', 'reviewDriver', 'pauseGroup'].includes(q.action))
     return reviewDriver(g, me, row, q, now);
-  if (['publish', 'book', 'start', 'checkin'].includes(q.action))
+  if (['publish', 'book', 'start', 'checkin', 'requestRide', 'takeRequest', 'atPickup'].includes(q.action))
     insist(!g.paused && !row.halted, 'Bookings and departures are paused. Check with your host.', 409);
+  if (['requestRide', 'cancelRequest', 'takeRequest'].includes(q.action))
+    return handleRequest(g, me, row, q, now);
   if (q.action === 'rotate') {
     insist(host, 'Only the group host can replace the invite.', 403);
     row.invite = id();
@@ -305,7 +315,10 @@ function mutate(g, me, row, q, now) {
     );
     for (const ride of g.rides) {
       if (ride.driver === me.id || ride.passengers.includes(me.id)) remember(ride, me);
+      if (ride.links) delete ride.links[me.id];
     }
+    for (const req of g.requests ?? [])
+      if (req.rider === me.id && req.status === 'waiting') req.status = 'cancelled';
     g.people = g.people.filter((p) => p.id !== me.id);
     return;
   }
@@ -338,8 +351,9 @@ function mutate(g, me, row, q, now) {
   insist(r, 'Ride unavailable.', 404);
   const mine = r.driver === me.id,
     reserved = r.passengers.includes(me.id);
-  if (['book', 'start', 'checkin'].includes(q.action))
+  if (['book', 'start', 'checkin', 'atPickup'].includes(q.action))
     insist(eligible(g, r, now, row), 'Driver check unavailable. Ask for a new offer.', 409);
+  if (['atPickup', 'rate', 'makeLink', 'revokeLink'].includes(q.action)) return tripUpdate(g, me, r, q, now);
   if (q.action === 'arrive') {
     insist(mine || reserved, 'Only participants can confirm arrival.', 403);
     insist(['running', 'completed'].includes(r.status), 'Wait for the ride to start.', 409);
@@ -388,6 +402,12 @@ function mutate(g, me, row, q, now) {
     insist(reserved, 'No reservation to cancel.', 403);
     insist(r.status === 'open', 'This ride has already started or closed.', 409);
     remember(r, me);
+    if (r.links) delete r.links[me.id];
+    if (r.request) {
+      r.status = 'cancelled';
+      const req = g.requests.find((x) => x.id === r.request);
+      if (req) req.status = 'cancelled';
+    }
     if (r.boarding) delete r.boarding[me.id];
     r.passengers = r.passengers.filter((i) => i !== me.id);
   } else if (q.action === 'message') {
@@ -405,8 +425,7 @@ function mutate(g, me, row, q, now) {
     insist(mine, 'Only the driver can manage this ride.', 403);
     if (q.action === 'cancel') {
       insist(r.status === 'open', 'Only unstarted rides can be cancelled.', 409);
-      r.status = 'cancelled';
-      delete r.boarding;
+      cancelOffer(g, r, now);
     } else if (q.action === 'start') {
       insist(r.status === 'open' && r.departure >= now - 60 * MIN, 'This ride cannot start now.', 409);
       insist(
@@ -429,10 +448,10 @@ function mutate(g, me, row, q, now) {
           q.fit === true && q.belts === true && q.route === true,
           'Confirm fitness, seat belts and pickup safety.',
         );
-        r.started = now;
         r.preflight = { fit: true, belts: true, route: true };
         delete r.boarding;
       }
+      r.started = now;
       r.status = 'running';
     } else if (q.action === 'complete') {
       insist(r.status === 'running', 'Start the ride first.', 409);
@@ -442,3 +461,212 @@ function mutate(g, me, row, q, now) {
   }
 }
 export { WEEK, MIN, id, key, Problem, insist, clean, publicView, createTrip, clash, mutate };
+
+// Deliberately illustrative cost comparisons. Only distances, times and the
+// split count are needed for this public calculator. All money is in paise.
+function estimate(input, now) {
+  const { metres, minutes, split, service } = input;
+  insist(
+    Number.isInteger(metres) && metres >= 100 && metres <= 2000000,
+    'Enter a road distance from 0.1 to 2,000 km.',
+  );
+  insist(
+    Number.isInteger(minutes) && minutes >= 1 && minutes <= 2880,
+    'Enter a travel time from 1 to 2,880 minutes.',
+  );
+  insist(Number.isInteger(split) && split >= 1 && split <= 6, 'Choose one to six people.');
+  insist(['City', 'Airport', 'Intercity'].includes(service), 'Choose a trip type.');
+  const inter = service === 'Intercity';
+  const options = (
+    inter
+      ? [
+          ['Economy', 4, 0, 0, 1300, 0, 325000],
+          ['XL', 6, 0, 0, 1800, 0, 450000],
+        ]
+      : [
+          ['Economy', 4, 5000, 2000, 1400, 150, 8000],
+          ['XL', 6, 8000, 2000, 1900, 200, 14000],
+          ['Premium', 4, 10000, 2000, 2400, 250, 18000],
+        ]
+  )
+    .filter(([, capacity]) => capacity >= split)
+    .map(([name, capacity, base, included, perKm, perMin, min]) => {
+      const distance = Math.round((Math.max(0, metres - included) * perKm) / 1000),
+        duration = minutes * perMin;
+      const minimum = Math.max(0, min - base - distance - duration);
+      const total = Math.round((base + distance + duration + minimum) / 100) * 100;
+      return { name, capacity, base, distance, duration, minimum, total, share: Math.round(total / split) };
+    });
+  return { options, metres, minutes, split, service, expires: now + 5 * MIN };
+}
+function itinerary(input) {
+  const from = clean(input.from, 'a pickup stop', 48),
+    to = clean(input.to, 'a destination', 48);
+  const stops = [input.via1 ?? '', input.via2 ?? '']
+    .map((s) => clean(s, 'a stop', 48, false))
+    .filter(Boolean);
+  insist(
+    new Set([from, ...stops, to].map((p) => p.toLowerCase())).size === stops.length + 2,
+    'Choose different stops.',
+  );
+  const service = input.service ?? 'City';
+  insist(['City', 'Airport', 'Intercity'].includes(service), 'Choose a trip type.');
+  const bags = service === 'Airport' ? (input.bags ?? 0) : 0;
+  insist(Number.isInteger(bags) && bags >= 0 && bags <= 6, 'Choose up to six bags.');
+  return { from, to, stops, service, bags };
+}
+// The original request can be accepted again only if its departure is still ahead.
+function cancelOffer(g, r, now) {
+  r.status = 'cancelled';
+  delete r.links;
+  delete r.boarding;
+  const req = r.request && g.requests?.find((x) => x.id === r.request && x.ride === r.id);
+  if (req) {
+    req.status = now < req.departure ? 'waiting' : 'expired';
+    delete req.ride;
+  }
+}
+function handleRequest(g, me, row, q, now) {
+  const list = (g.requests ??= []);
+  if (q.action === 'requestRide') {
+    insist(key(q.request), 'Reload the request form.');
+    const old = list.find((t) => t.id === q.request);
+    if (old) {
+      insist(old.rider === me.id, 'Request unavailable.', 409);
+      return;
+    }
+    const { fare, departure } = q;
+    insist(q.publicStop === true, 'Confirm public meeting points.');
+    insist(Number.isInteger(fare) && fare >= 0 && fare <= 9999, 'Check your proposed cost share.');
+    insist(
+      Number.isSafeInteger(departure) && departure > now && departure <= row.expires_at - 120 * MIN,
+      'Choose a future departure at least two hours before group expiry.',
+    );
+    insist(list.length < 80, 'Request limit reached for this group.', 409);
+    const open = list.filter((x) => x.rider === me.id && x.status === 'waiting' && x.departure > now);
+    insist(open.length < 4, 'You already have four pending requests.', 409);
+    const req = {
+      id: q.request,
+      ...itinerary(q),
+      rider: me.id,
+      departure,
+      fare,
+      note: clean(q.note ?? '', 'a pickup note', 120, false),
+      status: 'waiting',
+      created: now,
+    };
+    insist(
+      !clash(g, me, { departure }) && !open.some((t) => Math.abs(t.departure - departure) < 30 * MIN),
+      'You have a ride or request near this time.',
+      409,
+    );
+    list.push(req);
+    return;
+  }
+  const req = list.find((t) => t.id === q.request);
+  insist(req, 'This request is no longer available.', 409);
+  if (q.action === 'cancelRequest') {
+    insist(req.rider === me.id, 'Only the passenger can cancel this request.', 403);
+    insist(req.status === 'waiting', 'This request has changed. Check My rides.', 409);
+    req.status = 'cancelled';
+    return;
+  }
+  insist(req.rider !== me.id, 'Someone else must drive.', 403);
+  insist(
+    req.status === 'waiting' && req.departure > now,
+    'Request already taken, withdrawn or expired.',
+    409,
+  );
+  const passenger = findMember(g, req.rider);
+  insist(
+    passenger && !clash(g, passenger, { departure: req.departure }),
+    'Passenger unavailable for this time.',
+    409,
+  );
+  insist(q.publicStop === true, 'Confirm the route and cost share.');
+  // Reuse every publication and seat check. The server commits both or neither.
+  mutate(
+    g,
+    me,
+    row,
+    {
+      action: 'publish',
+      ...req,
+      seats: 1,
+      via1: req.stops[0],
+      via2: req.stops[1],
+      publicStop: true,
+      application: q.application,
+    },
+    now,
+  );
+  const ride = g.rides.at(-1);
+  mutate(g, passenger, row, { action: 'book', ride: ride.id }, now);
+  ride.request = req.id;
+  req.status = 'matched';
+  req.ride = ride.id;
+  return { matched: ride.id };
+}
+function tripUpdate(g, me, r, q, now) {
+  const mine = r.driver === me.id,
+    booked = r.passengers.includes(me.id);
+  insist(mine || booked, 'Only ride participants can do that.', 403);
+  if (q.action === 'atPickup') {
+    insist(mine, 'Only the driver can mark pickup.', 403);
+    insist(
+      r.status === 'open' &&
+        !r.pickupAt &&
+        r.passengers.length &&
+        now <= r.departure + 60 * MIN &&
+        (r.sample || g.demo || now >= r.departure - 30 * MIN),
+      'Pickup is unavailable or outside the boarding window.',
+      409,
+    );
+    r.pickupAt = now;
+  } else if (q.action === 'rate') {
+    insist(booked && r.status === 'completed', 'Rate a completed ride you booked.', 403);
+    insist(Number.isInteger(q.stars) && q.stars >= 1 && q.stars <= 5, 'Choose one to five stars.');
+    const ratings = (r.ratings ??= {});
+    insist(!ratings[me.id], 'You have already rated this ride.', 409);
+    ratings[me.id] = q.stars;
+  } else if (q.action === 'makeLink') {
+    insist(live(r) && shareable(r, now) && !g.demo, 'Share an upcoming or active ride.', 409);
+    (r.links ??= {})[me.id] = id() + id();
+  } else if (q.action === 'revokeLink') {
+    if (r.links) delete r.links[me.id];
+  }
+}
+function rating(g, driver) {
+  const all = g.rides
+    .filter((r) => r.driver === driver && r.status === 'completed' && !r.sample)
+    .flatMap((r) => Object.values(r.ratings ?? {}));
+  return all.length
+    ? { average: (all.reduce((a, b) => a + b, 0) / all.length).toFixed(1), count: all.length }
+    : undefined;
+}
+function shareable(r, now) {
+  return (
+    r.status === 'running' ||
+    (r.status === 'open' && now <= r.departure + 60 * MIN) ||
+    (r.status === 'completed' && r.completed > now - 60 * MIN)
+  );
+}
+function sharedTrip(row, g, token, now) {
+  for (const r of g.rides) {
+    if (!Object.values(r.links ?? {}).includes(token) || !shareable(r, now) || row.expires_at <= now)
+      continue;
+    return {
+      from: r.from,
+      to: r.to,
+      departure: r.departure,
+      status: r.status,
+      pickupAt: r.pickupAt,
+      started: r.started,
+      completed: r.completed,
+      sample: !!r.sample,
+      now,
+    };
+  }
+  throw new Problem('This status link has expired or been revoked.', 404);
+}
+export { estimate, sharedTrip };
