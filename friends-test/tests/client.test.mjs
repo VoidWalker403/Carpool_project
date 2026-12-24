@@ -1,3 +1,4 @@
+import {issueSession} from '../worker/auth.js';
 // Exercise the same UI script and Worker as the hosted site with isolated
 // browser state and a simulated identity gateway. No real accounts or network.
 import assert from 'node:assert/strict';
@@ -9,7 +10,7 @@ const origin='https://rides.test';
 async function phone(DB,user,path='/',storage=new Map()){
   const url=new URL(path,origin);
   url.replace=next=>{url.href=new URL(next,url).href};
-  const identity=user?{'oai-authenticated-user-id':user,'oai-authenticated-user-email':user+'@example.invalid'}:{};
+  const identity=user?{cookie:(await issueSession(DB,user)).split(';')[0]}:{};
   const load=(p,opts={})=>app.fetch(new Request(new URL(p,url),{...opts,headers:{...identity,...opts.headers,origin}}),{DB});
   const home=await load('/');
   const html=await home.text();
@@ -42,11 +43,9 @@ test('invite survives sign-in, seat changes reach the host, and access follows t
   assert.match(host.element('inside').innerHTML,/Copy link/);
   const url=host.element('inside').innerHTML.match(/value="(https:\/\/rides.test\/#join=[a-f0-9]{32})"/)[1];
   const signedOut=await phone(DB,null,url);
-  assert.match(signedOut.element('gate').innerHTML,/Sign in with ChatGPT/);
+  assert.match(signedOut.element('gate').innerHTML,/Sign in with a passkey/);
   assert(!signedOut.element('gate').innerHTML.includes('Gate'));
-  const returnTo=new URL(signedOut.element('gate').innerHTML.match(/href="([^"]+)"/)[1],origin).searchParams.get('return_to');
-  assert.equal(returnTo,'/?resume=1');
-  const guest=await phone(DB,'guest',returnTo,signedOut.storage);
+  const guest=await phone(DB,'guest',signedOut.url.href);
   assert.match(guest.element('gate').innerHTML,/Gate &lt;A&gt;/);
   assert.equal(guest.url.href,url);
   await guest.run("change('join',{invite:location.hash.slice(6),name:'Alex'})");
@@ -69,7 +68,7 @@ test('invite survives sign-in, seat changes reach the host, and access follows t
 });
 test('no group details before login and no sign-in redirect to another site',async()=>{
   const visitor=await phone(database(),null,'/?return_to=https://other.invalid/#other');
-  assert.match(visitor.element('gate').innerHTML,/href="\/signin-with-chatgpt\?return_to=%2F"/);
+  assert.match(visitor.element('gate').innerHTML,/Create a passkey/);
   assert.equal(visitor.element('board').innerHTML,'');
   assert(!visitor.element('gate').innerHTML.includes('other.invalid'));
 });

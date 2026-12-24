@@ -1,11 +1,13 @@
 {
   "name":"carpool-together",
-  "type":"module",
   "private":true,
+  "type":"module",
   "scripts":{
-    "build":"bash scripts/build.sh",
-    "validate":"node scripts/validate-artifact.mjs",
     "test":"node --test tests/*.test.mjs",
-    "dev":"node scripts/preview.mjs"
-  }
+    "build":"node scripts/build.mjs",
+    "dev":"npm run build && node scripts/preview.mjs"
+  },
+  "dependencies":{"@simplewebauthn/browser":"14.2.0","@simplewebauthn/server":"14.2.1"},
+  "devDependencies":{"esbuild":"0.28.2","miniflare":"5.20261217.1","@levischuck/tiny-cbor":"0.2.13"},
+  "engines":{"node":">=22.13.0"}
 }

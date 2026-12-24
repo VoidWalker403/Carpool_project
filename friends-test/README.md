@@ -1,25 +1,40 @@
 # Carpool Together
 
-A separate, invitation-only friends test for Carpool. This small Worker uses a shared D1 database. It does not connect to the Django service, accounts or trip history. Use fictional rides only. There is no verification of drivers, money movement, emergency handling or dispatch.
+This is a small private-group pilot on Cloudflare Workers with shared D1 seat inventory. It runs independently of the Django service. Use fictional rides, nicknames and public meeting points. It has no driver vetting, emergency handling, payments or dispatch.
 
-## Try it with two phones
+## Test on two phones
 
-1. Sign in with ChatGPT on the first phone, choose a nickname and create a group. Keep the sample ride selected.
-2. Choose **Invite friends**. Have a friend scan the QR code using their phone camera, then open the link it shows. You can also copy or share the link privately. A regular group URL only works for existing members.
-3. Sign in on the second phone with a different account, join and book one seat. Watch the seat count on the first phone. Try cancelling, booking again and using ride chat.
-4. To close the test, the host chooses **Close group**. This deletes all its data from the active database.
+1. Open the live app in your phone’s primary browser. Choose **Create a passkey** and confirm using the device screen lock. Use **Sign in with a passkey** on later visits.
+2. Give the group a name and choose your nickname. Keep the sample ride selected to test three available seats.
+3. Choose **Invite friends** and show the QR code. On another phone, scan it with the camera and open the link. Each friend creates their own passkey once or signs in with an existing one. The link stays in place through sign-in.
+4. Join, book one seat, then check the first phone for the updated count. Try cancelling, booking again and sending a message.
+5. **Replace QR code and link** invalidates old links and saved images. It preserves group memberships. **Close group** removes the group's row, including rides and messages.
 
-## Privacy and scope
+## Access and privacy
 
-The public landing page does not retrieve group data. Only an authenticated visitor with an active invitation can join. Anyone receiving a forwarded invitation can join too. The host can choose **Replace QR code and link**. This invalidates previous links, screenshots and printed copies while preserving existing memberships. The host’s browser renders the code locally. No invite is sent to an external QR service. A second phone using the same account shares its seat and memberships. A nickname is self-chosen, not proof of identity.
+The welcome page is public. Only a signed-in visitor with a current invite can join a group. A forwarded link or screenshot also grants the ability to join. The QR code is rendered locally with no external QR service. Only hosts see the invite panel. Membership is checked server-side. Chat is limited to current participants who were present when each message was sent.
 
-The trusted hosting gateway supplies both authentication headers. Never deploy the Worker to a public origin where clients can supply these headers directly. Only the hashed site-specific identifier is stored for account matching. Other members see nicknames. The driver and current passengers see the passenger list. Chat messages are visible only to participants present when sent who still have access. Only the latest 40 messages per ride are kept.
+Sign-in uses SimpleWebAuthn. Device verification and discoverable credentials are required. The device handles the screen lock. D1 stores a credential ID, public key, account identifier, signature counter and registration time. No phone PIN or biometric data is collected. A single-use challenge expires in three minutes. The session uses a Secure, HttpOnly cookie for up to seven days. Signing out invalidates the session. The app does not trust browser-provided identity headers.
 
-Groups become inaccessible after seven days. Expired rows are purged in batches when fresh groups are created. A group has up to 30 members and 60 trips. An account can host up to eight active groups. There is a 500-group global test limit. Writes check a revision inside a conditional SQL update, then retry on conflict. Clients poll every eight seconds while the group is visible. This deliberately bounded approach is for small groups.
+Use the same synced passkey on another device to keep your groups. Credentials belong to the exact hostname. There is no account recovery if a passkey is lost. Moving to another domain requires a migration plan or fresh accounts and groups. The previous pilot remains separate, including its invitation URLs.
 
-## Development
+Groups become inaccessible after seven days. Expired groups are purged in batches when fresh groups are created. Expiring a group does not delete its members’ passkey accounts. Group limits are 30 members and 60 rides. An account can host up to eight active groups. The pilot has a 500-group cap and keeps the last 40 messages per ride. A conditional revision check and retries prevent conflicting seat updates. While visible, the board polls every eight seconds.
 
-Use Node.js 24 with built-in SQLite. Run `node --test tests/*.test.mjs` here. No package installation is needed. Tests exercise the Worker and UI with simulated gateway identities against temporary in-memory SQLite. The preview server listens only on loopback and has no external login provider.
+## Build and verify
 
-The deployed entry is `worker/index.js`, with client code, illustration and licensed DM Sans embedded. The QR encoder is adapted from the vendored QRCode library in qrcode-terminal 0.12.0. Its notices and licenses are included in the delivered client script. The font license is served at `/font-license.txt`. Deploy through the hosting gateway with D1 bound as `DB` and the ordered migrations from `drizzle/`. The hosting project manifest belongs in `.openai/hosting.json` with your own project ID and `"d1": "DB"`. Run `bash scripts/build.sh` and `node scripts/validate-artifact.mjs` after configuring it. Never commit credentials.
+Use Node.js 24 from this directory. The SQLite and workerd tests use disposable databases and simulated passkeys.
+
+```sh
+npm ci
+bash scripts/build.sh
+npm run dev
+```
+
+The preview uses localhost and in-memory D1. Use a fresh browser profile for test credentials. The local database resets on restart.
+
+## Deploy
+
+Deploy the built `dist/worker.mjs` as an ES module to the Cloudflare Worker. Set the compatibility date to 2026-12-24 and bind a D1 database under the name `DB`. On an empty database, apply the SQL files under `drizzle/` once in numeric order. Preserve the database and hostname on subsequent releases. Enable the public workers.dev route and leave preview URLs off. No third-party login service, API key, paid plan or email account is needed. GitHub changes do not automatically publish.
+
+The worker bundles the DM Sans font, its license at `/font-license.txt`, the adapted QRCode encoder from qrcode-terminal 0.12.0 with its notices in `/ui.js`, and the SimpleWebAuthn client served at `/passkeys.js`.
 

@@ -1,3 +1,4 @@
+import {auth as authenticate,session,bodyText} from './auth.js';
 // Carpool Together. A short-lived, bounded test group is one D1 row.
 // Each mutation revalidates membership and availability on a versioned snapshot.
 const WEEK=7*86400000, MIN=60000;
@@ -14,13 +15,9 @@ function clean(s,name,size=40,required=true){
   return v;
 }
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-// The hosting gateway supplies both authenticated headers. Never trust a caller-selected ID.
-function accountId(req){
-  return req.headers.get("oai-authenticated-user-email") && req.headers.get("oai-authenticated-user-id");
-}
-async function actor(req){
-  const account=accountId(req);
-  insist(account,'Sign in with ChatGPT to continue.',401);
+async function actor(req,db){
+  const account=await session(req,db);
+  insist(account,'Sign in with your passkey to continue.',401);
   const input="site:"+account;
   const hashed=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(input));
   return Array.from(new Uint8Array(hashed),b=>b.toString(16).padStart(2,"0")).join("");
@@ -111,10 +108,10 @@ async function api(req,db){
   insist(!origin||origin===new URL(req.url).origin,'Open Carpool in its own tab.',403);
   insist(req.headers.get('content-type')?.startsWith('application/json')&&req.headers.get('x-carpool')==='1','Unsupported request.',415);
   insist(Number(req.headers.get('content-length')||0)<=4096,'Request too large.',413);
-  const raw=await req.text();insist(raw.length<=4096,'Request too large.',413);
+  const raw=await bodyText(req,4096);insist(raw!==null,'Request too large.',413);
   let q;try{q=JSON.parse(raw)}catch{throw new Problem('Invalid request.')}
   insist(q&&typeof q.action==='string','Choose an action.');
-  const who=await actor(req);
+  const who=await actor(req,db);
   const now=Date.now();
   if(q.action==='groups'){
     const found=await db.prepare(`SELECT id,expires_at AS expires, json_extract(payload,'$.title') AS title,
@@ -176,17 +173,18 @@ async function api(req,db){
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
-  if(path==='/api'){
-    try{return await api(request,env.DB)}catch(e){
+  if(path==='/api'||path==='/auth'){
+    try{return await (path==='/auth'?authenticate(request,env.DB):api(request,env.DB))}catch(e){
       if(e instanceof Problem)return reply({error:e.message},e.status);
       console.error('Carpool data operation failed:',e.name,String(e.message).slice(0,120));
       return reply({error:'Could not reach the rides database. Please retry.'},503);
     }
   }
   const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Permissions-Policy':'geolocation=(), microphone=(), camera=()'};
+  if(path==='/passkeys.js')return new Response(PASSKEY_BROWSER_SCRIPT,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
   if(path==='/font-license.txt')return new Response(fontLicense,{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
   if(path==='/ui.js')return new Response(uiSource,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
-  if(path==='/')return new Response(page.replace('ACCOUNT_STATE',accountId(request)?'yes':'no'),{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"}});
+  if(path==='/')return new Response(page.replace('ACCOUNT_STATE',await session(request,env.DB)?'yes':'no'),{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"}});
   return new Response('Not found',{status:404,headers});
  }
 };
@@ -1714,26 +1712,52 @@ async function api(action,fields={}){
   if(!response.ok)throw Object.assign(new Error(data.error||'Please retry.'),{status:response.status});
   return data;
 }
+async function identity(action,response){
+  const r=await fetch('/auth',{method:'POST',headers:{'X-Carpool':'1','Content-Type':'application/json'},
+    cache:'no-store',body:JSON.stringify({action,response})});
+  const result=await r.json();
+  if(!r.ok)throw new Error(result.error);
+  return result;
+}
+async function login(mode,el){
+  if(busy)return;
+  const label=el.textContent;
+  busy=true;el.disabled=true;
+  el.textContent=mode==='logout'?'Signing out…':'Waiting for your device…';
+  try{
+    if(mode==='logout'){await identity('logout');location.replace('/');return}
+    if(!window.SimpleWebAuthnBrowser?.browserSupportsWebAuthn()){
+      throw new Error('Open the invite in Safari, Chrome or Edge on a device with a screen lock.');
+    }
+    const {options}=await identity(mode);
+    const method=mode==='login'?'startAuthentication':'startRegistration';
+    const response=await window.SimpleWebAuthnBrowser[method]({optionsJSON:options});
+    await identity('verify',response);
+    // Keep the invite fragment on this device until the signed-in join.
+    location.reload();
+  }catch(e){
+    const error=$('signin-error');
+    const message=e.name==='NotAllowedError'?'Sign-in cancelled. If you’re new, choose Create a passkey.':
+      e.name==='Error'&&e.message.length<110?e.message:'Check your connection and open the link in your main browser to try again.';
+    if(error){error.textContent=message;error.hidden=false}else notify(message);
+  }finally{busy=false;el.disabled=false;el.textContent=label}
+}
 function welcome(){
   auth=false;document.documentElement.dataset.auth='no';
-  const h=validHash(location.hash)?location.hash:'';
-  const invited=h.startsWith('#join=');
-  let back='/'+h;
-  if(h){
-    try{
-      sessionStorage.setItem('carpool.continue',JSON.stringify({h,at:Date.now()}));
-      back='/?resume=1';
-    }catch{}
-  }
+  const invited=validHash(location.hash)&&location.hash.startsWith('#join=');
   gate.innerHTML=\`<h2>\${invited?'You’re invited':'Plan your first ride'}</h2>
-  <p class="lead">\${invited?'Sign in to see the group and choose your nickname.':'Start a private group or join with a friend’s QR code or link. Everyone signs in with their own ChatGPT account.'}</p>
+  <p class="lead">\${invited?'Sign in to see the group and choose your nickname.':'Start a private group or join with a friend’s QR code or link.'}</p>
   <ul class="points">
     <li><span class="ico">\${icon('people')}</span>Only invited members see your rides</li>
     <li><span class="ico">\${icon('seat')}</span>Offer a ride or book a seat</li>
     <li><span class="ico">\${icon('chat')}</span>Chat with people on your ride</li>
   </ul>
-  <a class="btn full" target="_top" href="/signin-with-chatgpt?return_to=\${encodeURIComponent(back)}">Sign in with ChatGPT</a>
-  <p class="small detail">Friends see your nickname. Your account email stays private.</p>\`;
+  <div class="stack">
+    \${btn('register','Create a passkey','full')}
+    \${btn('login','Sign in with a passkey','full alt')}
+  </div>
+  <p id="signin-error" role="alert" class="warn" hidden></p>
+  <p class="small detail">New here? Create one passkey using your phone’s screen lock. Use the same passkey every time to keep your groups.</p>\`;
 }
 function home(){
   dialog.close();state=null;board.innerHTML='';board.hidden=true;$('home').hidden=false;
@@ -1757,16 +1781,6 @@ function newGroup(back=false){
 }
 async function init(){
   home();
-  if(location.search==='?resume=1'){
-    let next='';
-    try{
-      const saved=JSON.parse(sessionStorage.getItem('carpool.continue'));
-      if(saved&&validHash(saved.h)&&Date.now()-saved.at<3600000)next=saved.h;
-      sessionStorage.removeItem('carpool.continue');
-    }catch{}
-    history.replaceState(null,'','/'+next);
-    if(!next)notify('Open your invite link again to continue.');
-  }
   if(!auth){welcome();return}
   const hash=location.hash;
   gate.innerHTML='<h2>Checking your groups…</h2>';
@@ -1894,7 +1908,7 @@ function invite(){
     code=\`<div class="scan">
       <p><strong>Scan to join \${safe(state.title)}</strong></p>
       \${invitationQR(url)}
-      <p class="sub">Open your phone’s camera, scan the code and sign in with ChatGPT.</p>
+      <p class="sub">Open your phone’s camera, scan the code and sign in with a passkey.</p>
     </div>\`;
   }catch{
     code='<p class="sub">QR code unavailable. Share the private link below.</p>';
@@ -1903,7 +1917,7 @@ function invite(){
    \${code}
    <label>Private invite link<input id="shareURL" value="\${safe(url)}" readonly></label>
    <div class="actions">\${btn('copy','Copy link')}\${navigator.share?btn('share','Share…','alt'):''}</div>
-   <p id="copied" role="status" class="sub">Keep both private. Anyone with the code or link and a ChatGPT account can join.</p>
+   <p id="copied" role="status" class="sub">Keep both private. Anyone with the code or link can sign in and join.</p>
    \${btn('rotate','Replace QR code and link','text')}</div>\`);
 }
 function updateChat(){
@@ -2010,8 +2024,9 @@ document.addEventListener('click',async event=>{
   const el=event.target.closest('[data-act]');
   if(!el||busy)return;
   const {act,key}=el.dataset;
+  if(['register','login','logout'].includes(act))return login(act,el);
   if(act==='help')return modal('How it works',\`<ol>
-    <li>Sign in with ChatGPT and create a private group. Keep the sample ride to try booking right away.</li>
+    <li>Create a passkey or sign in with your existing passkey, then create a private group. Keep the sample ride to try booking right away.</li>
     <li>Choose <b>Invite friends</b> and let friends scan the QR code with their phone cameras, or send the link privately. They sign in and choose nicknames.</li>
     <li>Offer a ride or book an available seat. Updates appear automatically while this page is open.</li>
     <li>Use ride chat to coordinate. Only the driver can start or finish a trip.</li></ol>
@@ -2190,12 +2205,12 @@ ol{padding-left:22px}ol li{margin:12px 0}
 .msg{flex-shrink:0}
 @media(max-width:730px){.group>div:first-child{flex-basis:100%}.group .actions button{min-width:98px}.group h1{font-size:31px}.group .outline svg{display:none}.brand{white-space:nowrap}}
 </style>
-<script src="/ui.js" defer></script>
+<script src="/passkeys.js" defer></script>\n<script src="/ui.js" defer></script>
 </head>
 <body>
 <header><div class="wrap top">
 <a class="brand" href="/" aria-label="Carpool Together home"><svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#007460"/><path d="M11 29 18 11h6l6 18M13 24h15" stroke="#C5FCB9" stroke-linecap="round" fill="none" stroke-width="3.6"/><circle cx="11" cy="29" r="4" fill="white"/><circle cx="29" cy="29" r="4" fill="white"/></svg>Carpool<span>Together</span></a>
-<nav><button class="text" data-act="help">How it works</button><a href="/" class="text logged">Groups</a><a target="_top" class="text logged signout" href="/signout-with-chatgpt?return_to=%2F">Sign out</a></nav>
+<nav><button class="text" data-act="help">How it works</button><a href="/" class="text logged">Groups</a><button type="button" data-act="logout" class="text logged signout">Sign out</button></nav>
 </div></header>
 <main class="wrap" id="home">
 <div class="splash">

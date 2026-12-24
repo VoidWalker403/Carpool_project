@@ -1,3 +1,4 @@
+import {issueSession} from '../worker/auth.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import app from '../worker/index.js';
@@ -6,7 +7,7 @@ const token=()=>crypto.randomUUID().replaceAll('-','');
 async function group(){
  const DB=database();
  const post=async(identity,action,fields={},origin='https://rides.test')=>{
-  const request=new Request('https://rides.test/api',{method:'POST',headers:{origin,'oai-authenticated-user-id':identity,'oai-authenticated-user-email':'test@example.invalid','x-carpool':'1','content-type':'application/json'},body:JSON.stringify({action,...fields})});
+  const request=new Request('https://rides.test/api',{method:'POST',headers:{origin,cookie:(await issueSession(DB,identity)).split(';')[0],'x-carpool':'1','content-type':'application/json'},body:JSON.stringify({action,...fields})});
   const res=await app.fetch(request,{DB});
   return {status:res.status,...await res.json()};
  };
