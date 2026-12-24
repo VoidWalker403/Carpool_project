@@ -39,7 +39,7 @@ async function begin(mode,db,rpID){
   const account=crypto.randomUUID();
   const register=mode==='register';
   const options=register?await generateRegistrationOptions({
-    rpID,rpName:'Carpool Together',userName:'Carpool '+account.slice(0,6),
+    rpID,rpName:'RideMates',userName:'RideMates '+account.slice(0,6),
     userID:new TextEncoder().encode(account),attestationType:'none',
     supportedAlgorithmIDs:[-7,-257],timeout:120000,
     authenticatorSelection:{residentKey:'required',userVerification:'required'}
@@ -107,7 +107,7 @@ export async function auth(req,db){
   const url=new URL(req.url);
   if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||
      req.headers.get('X-Carpool')!=='1'||!req.headers.get('Content-Type')?.startsWith('application/json'))
-    return failure(403,'Open Carpool directly to continue.');
+    return failure(403,'Open RideMates directly to continue.');
   const raw=await bodyText(req,32768);
   if(raw===null)return failure(413,'Request too large.');
   let body;

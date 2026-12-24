@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-auth="ACCOUNT_STATE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f9f9f3">
+<title>RideMates · Private carpooling with friends</title>
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<style>APP_STYLES</style>
+<script src="/passkeys.js" defer></script>
+<script src="/ui.js" defer></script>
+</head>
+<body>
+<button class="skip" data-act="skip">Skip to content</button>
+<header><div class="wrap top">
+  <a class="brand" href="/" aria-label="RideMates home"><img src="/mark.svg" alt="" width="42" height="42">Ride<span>Mates</span></a>
+  <nav id="nav" aria-label="Main"></nav>
+</div></header>
+<main id="home" tabindex="-1">
+  <div class="stage">
+    <div class="landscape"><img src="/drive.svg" alt="A blue car heads out on a winding mountain road with bags on the roof."></div>
+    <div class="wrap"><section id="gate" aria-live="polite"><h1>Opening RideMates…</h1><noscript>Enable JavaScript to open RideMates.</noscript></section></div>
+  </div>
+  <section id="story" class="wrap" hidden aria-label="How it works"></section>
+</main>
+<main id="board" class="wrap" tabindex="-1" hidden></main>
+<footer><div class="wrap between"><span>RideMates · Friends pilot</span><span>Use sample trips and public stops. No payments or dispatch.</span><button data-act="help" class="text">Help &amp; privacy</button></div></footer>
+<dialog id="dialog"><div id="inside"></div></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
