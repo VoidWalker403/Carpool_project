@@ -161,7 +161,7 @@ async function calculate(f, button) {
      </details>`,
      )
      .join('')}
-   ${result.route ? `<div id="routeMap">${btn('viewRouteMap', 'Preview stops on street map', 'full alt')}<small>Loads OpenFreeMap and MapLibre for these landmarks.</small></div>` : ''}
+   ${result.route ? `<div id="routeMap">${btn('viewRouteMap', 'Preview stops on street map', 'full alt')}<small>Loads OpenStreetMap tiles for this area. The map provider sees your IP address and the area shown.</small></div>` : ''}
    <p class="sub">Planning estimate until ${time(result.expires)}. Sample rates, rounded to rupees. ${p.service === 'Intercity' ? 'One-day minimum of 250 km. ' : ''}No payment or seat is reserved. Agree on a contribution with your group.</p>
    ${btn('planNext', state ? 'Request a seat' : 'Use route in my group', 'ink full')}
    ${btn('editQuote', 'Change estimate', 'text')}</div>`,

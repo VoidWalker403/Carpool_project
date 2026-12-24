@@ -3,101 +3,371 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Live position</title>
+    <title>Trip map</title>
     <style>
-      body,
-      html,
-      #map {
-        margin: 0;
-        height: 100%;
-        font: 14px system-ui;
-        background: #f6f5f0;
+      * {
+        box-sizing: border-box;
       }
-      #state {
+      body {
+        margin: 0;
+        font: 13px system-ui;
+        color: #141f29;
+        overflow: hidden;
+      }
+      #map {
+        position: relative;
+        height: 100vh;
+        overflow: hidden;
+        touch-action: none;
+        cursor: grab;
+        background:
+          linear-gradient(90deg, #dbdfdf 1px, transparent 1px), linear-gradient(#dbdfdf 1px, transparent 1px),
+          #f4f4ee;
+        background-size: 36px 36px;
+      }
+      #map:active {
+        cursor: grabbing;
+      }
+      #tiles,
+      #markers,
+      #line {
         position: absolute;
-        top: 6px;
-        left: 6px;
-        z-index: 2;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        user-select: none;
+      }
+      img {
+        position: absolute;
+        width: 256px;
+        height: 256px;
+      }
+      #buttons {
+        position: absolute;
+        right: 8px;
+        top: 8px;
+        display: grid;
+        gap: 5px;
+      }
+      button,
+      #status,
+      #scale,
+      #attribution {
         background: white;
-        color: #111;
+        color: inherit;
         padding: 5px;
-        border-radius: 6px;
+        border: 1px solid #d2d6da;
+        border-radius: 9px;
+        box-shadow: 0 1px 4px #04142a18;
+      }
+      button {
+        height: 40px;
+        width: 40px;
+        cursor: pointer;
+        font: bold 21px system-ui;
+      }
+      button:disabled {
+        opacity: 0.55;
+      }
+      button:focus-visible,
+      #map:focus-visible {
+        outline: 3px solid #0d51d9;
+        outline-offset: -3px;
+      }
+      #scale,
+      #attribution,
+      #status {
+        position: absolute;
+        font-size: 11px;
+        line-height: 1.15;
+        pointer-events: none;
+      }
+      #attribution {
+        right: 0;
+        bottom: 0;
+        border-radius: 6px 0 0;
+        background: #fffffff5;
+      }
+      #status {
+        left: 8px;
+        top: 8px;
+        max-width: calc(100% - 68px);
+      }
+      #scale {
+        left: 4px;
+        bottom: 3px;
+        text-align: center;
+        border-bottom: 2px solid;
+        border-radius: 3px;
+      }
+      .pin {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        background: #172234;
+        color: white;
+        width: 27px;
+        height: 27px;
+        border: 3px solid #fff;
+        box-shadow: 0 1px 6px #0004;
+        font-weight: 800;
+        border-radius: 50%;
+        text-align: center;
+        line-height: 21px;
+      }
+      .end {
+        background: #b44307;
+      }
+      .fix {
+        background: #145ce0;
+        box-shadow: 0 0 0 9px #1b5bed33;
+        width: 18px;
+        height: 18px;
       }
     </style>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.css" />
   </head>
   <body>
-    <div id="map"></div>
-    <span id="state">Loading streets…</span>
+    <div id="map" role="region" aria-label="Trip map. Drag or press arrow keys to pan." tabindex="0">
+      <div id="tiles"></div>
+      <svg id="line" aria-hidden="true">
+        <polyline fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" />
+        <polyline
+          fill="none"
+          stroke="#193b72"
+          stroke-width="4"
+          stroke-dasharray="7 5"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div id="markers"></div>
+    </div>
+    <div id="buttons">
+      <button type="button" id="plus" aria-label="Zoom in">+</button>
+      <button type="button" id="minus" aria-label="Zoom out">−</button>
+      <button type="button" id="fit" aria-label="Recenter map" title="Recenter map">◎</button>
+    </div>
+    <div id="scale"></div>
+    <div id="status" role="status">Preparing map…</div>
+    <div id="attribution">© OpenStreetMap contributors</div>
     <script>
-      const note = document.querySelector('#state');
-      let current, map, marker, stops;
-      function draw() {
-        if (!current || !window.maplibregl) return;
-        try {
-          if (!map) {
-            map = new maplibregl.Map({
-              container: 'map',
-              style: 'https://tiles.openfreemap.org/styles/liberty',
-              center: current,
-              zoom: 15,
-              attributionControl: { compact: false },
-            });
-            map.on('load', () => {
-              note.hidden = true;
-              if (stops) {
-                map.addSource('legs', {
-                  type: 'geojson',
-                  data: {
-                    type: 'Feature',
-                    properties: {},
-                    geometry: { type: 'LineString', coordinates: stops },
-                  },
-                });
-                map.addLayer({
-                  id: 'route',
-                  type: 'line',
-                  source: 'legs',
-                  paint: { 'line-color': '#142b4e', 'line-width': 4, 'line-dasharray': [2, 1] },
-                });
-                const bounds = new maplibregl.LngLatBounds(stops[0], stops[0]);
-                for (const pos of stops) bounds.extend(pos);
-                map.fitBounds(bounds, { padding: 42, duration: 0 });
-                new maplibregl.Marker({ color: '#cc5800' }).setLngLat(stops.at(-1)).addTo(map);
-              }
-            });
-            marker = new maplibregl.Marker({ color: '#2266E3' }).setLngLat(current).addTo(map);
-          } else {
-            marker.setLngLat(current);
-            map.setCenter(current);
-          }
-        } catch {
-          note.textContent = 'Map unavailable. Use the coordinates above.';
-        }
+      // Web Mercator coordinates in fractions of one world. Only visible tile IDs
+      // leave this sandbox. The route, names and precise GPS values stay local.
+      const $ = (id) => document.getElementById(id);
+      const map = $('map'),
+        tiles = $('tiles'),
+        markers = $('markers'),
+        note = $('status');
+      const clamp = (n, a, b) => Math.max(a, Math.min(n, b));
+      const valid = (point) =>
+        Array.isArray(point) &&
+        point.length === 2 &&
+        point.every(Number.isFinite) &&
+        Math.abs(point[0]) <= 180 &&
+        Math.abs(point[1]) <= 90;
+      const project = ([lon, lat]) => [
+        (lon + 180) / 360,
+        (1 - Math.asinh(Math.tan((clamp(lat, -85.05112878, 85.05112878) * Math.PI) / 180)) / Math.PI) / 2,
+      ];
+      let points = [],
+        center,
+        zoom = 15,
+        follow = true,
+        drag = null,
+        pending;
+      const scale = () => 256 * 2 ** zoom;
+      function fit() {
+        if (!points.length) return;
+        const xs = points.map((p) => p[0]),
+          ys = points.map((p) => p[1]);
+        const left = Math.min(...xs),
+          right = Math.max(...xs),
+          top = Math.min(...ys),
+          bottom = Math.max(...ys);
+        center = [(left + right) / 2, (top + bottom) / 2];
+        zoom =
+          points.length === 1
+            ? 15
+            : clamp(
+                Math.floor(
+                  Math.log2(
+                    Math.min(
+                      Math.max(60, map.clientWidth - 116) / (right - left || 1e-10),
+                      Math.max(60, map.clientHeight - 108) / (bottom - top || 1e-10),
+                    ) / 256,
+                  ),
+                ),
+                2,
+                18,
+              );
+        follow = true;
+        render();
       }
-      addEventListener('message', (event) => {
-        if (event.source !== parent || !event.data) return;
-        const { lat, lon, points } = event.data;
-        if (
-          Array.isArray(points) &&
-          points.length >= 2 &&
-          points.length <= 100 &&
-          points.every((x) => Array.isArray(x) && x.length === 2 && x.every(Number.isFinite))
-        ) {
-          stops = points;
-          current = points[0];
-          draw();
+      function status() {
+        const visible = Array.from(tiles.children);
+        const failed = visible.some((t) => t.dataset.failed);
+        const loaded = visible.some((t) => t.naturalWidth);
+        note.textContent = failed
+          ? 'Street tiles unavailable · approximate positions only'
+          : loaded
+            ? points.length === 1
+              ? 'Driver location'
+              : 'Landmark route · approximate'
+            : 'Loading streets…';
+      }
+      let channel,
+        seq = 0;
+      const inflight = new Map();
+      function deliver({ data }) {
+        const photo = inflight.get(data.id);
+        if (!photo) return;
+        inflight.delete(data.id);
+        if (!photo.isConnected) return;
+        if (!data.blob) {
+          photo.onerror();
           return;
         }
-        if (Number.isFinite(lat) && Number.isFinite(lon)) {
-          current = [lon, lat];
-          draw();
+        const url = URL.createObjectURL(data.blob);
+        const release = () => URL.revokeObjectURL(url);
+        photo.addEventListener('load', release, { once: true });
+        photo.addEventListener('error', release, { once: true });
+        photo.src = url;
+      }
+      function updateTiles(left, top, w, h) {
+        const n = 2 ** zoom;
+        const visible = new Set();
+        for (let x = Math.floor(left / 256); x < Math.ceil((left + w) / 256); x++) {
+          for (let y = Math.max(0, Math.floor(top / 256)); y < Math.min(n, Math.ceil((top + h) / 256)); y++) {
+            const key = `tile-${zoom}-${x}-${y}`;
+            visible.add(key);
+            let image = $(key);
+            if (!image) {
+              image = new Image();
+              image.id = key;
+              image.alt = '';
+              image.onload = status;
+              image.onerror = () => {
+                image.hidden = true;
+                image.dataset.failed = 'yes';
+                status();
+              };
+              const id = ++seq;
+              inflight.set(id, image);
+              channel.postMessage({ z: zoom, x: ((x % n) + n) % n, y, id });
+              tiles.append(image);
+            }
+            image.style.left = x * 256 - left + 'px';
+            image.style.top = y * 256 - top + 'px';
+          }
+        }
+        for (const t of Array.from(tiles.children)) if (!visible.has(t.id)) t.remove();
+        status();
+      }
+      function render() {
+        if (!center) return;
+        const w = map.clientWidth,
+          h = map.clientHeight,
+          s = scale();
+        const left = Math.round(center[0] * s - w / 2),
+          top = Math.round(center[1] * s - h / 2);
+        const pos = points.map(([x, y]) => [
+          Math.round((x + Math.round(center[0] - x)) * s - left),
+          Math.round(y * s - top),
+        ]);
+        for (const line of $('line').children)
+          line.setAttribute('points', pos.map((p) => p.join(',')).join(' '));
+        markers.replaceChildren();
+        const pin = (p, kind, label) => {
+          const dot = document.createElement('span');
+          dot.className = 'pin ' + kind;
+          dot.textContent = label;
+          dot.style.left = p[0] + 'px';
+          dot.style.top = p[1] + 'px';
+          markers.append(dot);
+        };
+        if (points.length === 1) pin(pos[0], 'fix', '');
+        else {
+          pin(pos[0], 'start', 'A');
+          pin(pos.at(-1), 'end', 'B');
+        }
+        $('minus').disabled = zoom <= 2;
+        $('plus').disabled = zoom >= 18;
+        const metres = 40075016.686 / (s * Math.cosh(Math.PI * (1 - 2 * center[1])));
+        const power = 10 ** Math.floor(Math.log10(65 * metres));
+        const unit = ([5, 2, 1].find((x) => x * power <= 65 * metres) || 1) * power;
+        $('scale').textContent = unit >= 1000 ? unit / 1000 + ' km' : unit + ' m';
+        $('scale').style.minWidth = Math.round(unit / metres) + 'px';
+        // Coalesce drag events. Never prefetch neighbouring or hidden tiles.
+        if (drag) {
+          tiles.style.transform = `translate(${drag.left - left}px,${drag.top - top}px)`;
+          return;
+        }
+        tiles.style.transform = '';
+        updateTiles(left, top, w, h);
+      }
+      function pan(x, y) {
+        if (!center) return;
+        follow = false;
+        center = [center[0] + x / scale(), clamp(center[1] + y / scale(), 0, 1)];
+        render();
+      }
+      map.addEventListener('pointerdown', (e) => {
+        if (!center || !e.isPrimary) return;
+        map.setPointerCapture(e.pointerId);
+        drag = {
+          x: e.clientX,
+          y: e.clientY,
+          left: Math.round(center[0] * scale() - map.clientWidth / 2),
+          top: Math.round(center[1] * scale() - map.clientHeight / 2),
+        };
+      });
+      map.addEventListener('pointermove', (e) => {
+        if (!drag || !e.isPrimary) return;
+        pan(drag.x - e.clientX, drag.y - e.clientY);
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+      });
+      map.addEventListener('lostpointercapture', () => {
+        drag = null;
+        render();
+      });
+      map.addEventListener('keydown', (e) => {
+        const dirs = { ArrowUp: [0, -64], ArrowDown: [0, 64], ArrowRight: [64, 0], ArrowLeft: [-64, 0] };
+        if (Object.hasOwn(dirs, e.key)) {
+          e.preventDefault();
+          pan(...dirs[e.key]);
         }
       });
-      setTimeout(() => {
-        if (!note.hidden) note.textContent = 'No street map. Use the coordinates above.';
-      }, 8500);
+      $('fit').onclick = fit;
+      $('plus').onclick = () => {
+        zoom = clamp(zoom + 1, 2, 18);
+        render();
+      };
+      $('minus').onclick = () => {
+        zoom = clamp(zoom - 1, 2, 18);
+        render();
+      };
+      window.addEventListener('resize', () => {
+        clearTimeout(pending);
+        pending = setTimeout(() => (follow && points.length > 1 ? fit() : render()), 100);
+      });
+      window.addEventListener('message', (e) => {
+        if (e.source !== parent || parent === window || !e.data) return;
+        if (e.data.init && e.ports[0] && !channel) {
+          channel = e.ports[0];
+          channel.onmessage = deliver;
+          return;
+        }
+        if (!channel) return;
+        const { lat, lon, points: path } = e.data;
+        if (Array.isArray(path) && path.length >= 2 && path.length <= 100 && path.every(valid)) {
+          points = path.map(project);
+          fit();
+        } else if (valid([lon, lat])) {
+          points = [project([lon, lat])];
+          if (!center || follow) center = points[0];
+          render();
+        }
+      });
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js" onload="draw()"></script>
   </body>
 </html>

@@ -4,7 +4,7 @@ This is a small private-group pilot on Cloudflare Workers with shared D1 seat in
 
 ## Plan a ride
 
-Before signing in, enter two public places, choose City, Airport or Intercity and select **Estimate cost**. Try **Jaipur Junction** to **Hawa Mahal**. The built-in network suggests distance and time for 33 landmarks. For other routes enter your own road distance and time, or choose **Fill sample**. Try 12 km and 30 minutes with two people on a City trip. Economy should show ₹235 for the trip and ₹117.50 each. Expand each option to compare the distance, time and minimum charges. Automatic estimates send landmark IDs to the Worker. Manual estimates send distance, time, service and party size. The optional street map loads MapLibre and OpenFreeMap. Opening Google Maps sends the stops to Google.
+Before signing in, enter two public places, choose City, Airport or Intercity and select **Estimate cost**. Try **Jaipur Junction** to **Hawa Mahal**. The built-in network suggests distance and time for 33 landmarks. For other routes enter your own road distance and time, or choose **Fill sample**. Try 12 km and 30 minutes with two people on a City trip. Economy should show ₹235 for the trip and ₹117.50 each. Expand each option to compare the distance, time and minimum charges. Automatic estimates send landmark IDs to the Worker. Manual estimates send distance, time, service and party size. The optional 2D map uses visible OpenStreetMap tiles. The tile service sees your IP address, the site origin and the approximate area. The app draws the marker and route locally without a WebGL requirement. Opening Google Maps sends the stops to Google.
 
 **Use route in my group** keeps a draft in this tab for up to 15 minutes. Sign in, open a group and press **Use planned route**. Check the time. **Calculate share** fills a proposed whole-rupee contribution and the server checks the estimate again when you submit within five minutes. You can also agree on a custom contribution, including ₹0. The recorded agreement stays fixed. **Forget route** removes the draft.
 
@@ -61,7 +61,7 @@ bash scripts/build.sh
 npm run dev
 ```
 
-The preview uses localhost and in-memory D1. With the preview running, run `python tests/phones.py` in another terminal with Python Playwright and Chromium installed. Set `CHROMIUM_EXECUTABLE` for a custom browser. The test only targets localhost. It uses three virtual passkeys and simulated positions, creates an invitation, books, verifies, checks handoffs, tests alerts and confirms a test cash claim. Two expected 404 responses correspond to revoked links. Use a fresh browser profile for test credentials. The local database resets on restart.
+The preview uses localhost and in-memory D1. With the preview running, run `python tests/phones.py` in another terminal with Python Playwright and Chromium installed. Run `python tests/map.py` against the same local preview to check map privacy, panning, zoom and network failure with fixture images. Set `CHROMIUM_EXECUTABLE` for a custom browser. The test only targets localhost. It uses three virtual passkeys and simulated positions, creates an invitation, books, verifies, checks handoffs, tests alerts and confirms a test cash claim. Two expected 404 responses correspond to revoked links. Use a fresh browser profile for test credentials. The local database resets on restart.
 
 ## Deploy
 

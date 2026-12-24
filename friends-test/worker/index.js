@@ -352,7 +352,7 @@ export default {
           'Content-Type': 'text/html; charset=utf-8',
           'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
           'Content-Security-Policy':
-            "sandbox allow-scripts; default-src 'none'; connect-src https://tiles.openfreemap.org; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js; style-src 'unsafe-inline' https://cdn.jsdelivr.net; worker-src blob:; img-src data: blob: https://tiles.openfreemap.org; base-uri 'none'; frame-ancestors 'self'; form-action 'none'",
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; base-uri 'none'; frame-ancestors 'self'; form-action 'none'",
         },
       });
     if (path === '/jaipur.webp')
@@ -407,7 +407,7 @@ export default {
             'Cross-Origin-Opener-Policy': 'same-origin',
             'Content-Type': 'text/html; charset=utf-8',
             'Content-Security-Policy':
-              "default-src 'none'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+              "default-src 'none'; connect-src 'self' https://tile.openstreetmap.org; frame-src 'self'; manifest-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
           },
         },
       );
